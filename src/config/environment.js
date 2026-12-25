@@ -43,6 +43,10 @@ const config = {
   apiPrefix: process.env.API_PREFIX || '/api/v1',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   mongoUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/worksphere',
+  mongoDnsServers: (process.env.MONGODB_DNS_SERVERS || '')
+    .split(',')
+    .map((server) => server.trim())
+    .filter(Boolean),
 
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET || devSecret('ACCESS'),

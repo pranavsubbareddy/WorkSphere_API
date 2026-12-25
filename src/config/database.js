@@ -1,3 +1,4 @@
+const dns = require('dns');
 const mongoose = require('mongoose');
 const { config } = require('./environment');
 const logger = require('./logger');
@@ -6,8 +7,17 @@ mongoose.set('strictQuery', true);
 
 let transactionSupport = null;
 
+function configureSrvDns(uri) {
+  if (!String(uri || '').startsWith('mongodb+srv://')) return;
+  if (!config.mongoDnsServers || config.mongoDnsServers.length === 0) return;
+  dns.setServers(config.mongoDnsServers);
+  logger.info('Configured custom DNS servers for MongoDB SRV lookup', { servers: config.mongoDnsServers });
+}
+
 async function connectDB(uri = config.mongoUri) {
   if (mongoose.connection.readyState === 1) return mongoose.connection;
+
+  configureSrvDns(uri);
 
   mongoose.connection.on('connected', () => logger.info('MongoDB connected'));
   mongoose.connection.on('error', (error) => logger.error('MongoDB connection error', { error: error.message }));

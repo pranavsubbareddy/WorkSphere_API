@@ -20,7 +20,7 @@ async function cleanupTemporaryUploads(maxAgeHours = 24) {
       const stat = await fs.promises.stat(filePath).catch(() => null);
       if (stat && stat.isFile() && stat.mtimeMs < cutoff) {
         // eslint-disable-next-line no-await-in-loop
-        await fs.promises.unlink(filePath).catch(() => {});
+        await fs.promises.unlink(filePath).catch(() => { });
         removed += 1;
       }
     }

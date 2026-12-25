@@ -1,0 +1,2785 @@
+========================================================================================
+              WORKSPHERE API - COMPLETE GUIDE FOR ALL 124 ENDPOINTS
+                  (Manual Postman Testing Reference, End-to-End)
+========================================================================================
+
+Generated directly from the actual Express routes (src/routes/*.js),
+constants (src/config/constants.js), and postman/WorkSphere.postman_collection.json.
+
+Base URL          : http://localhost:3000/api/v1
+Health Check      : http://localhost:3000/api/v1/system/health
+Postman File      : postman/WorkSphere.postman_collection.json
+API Format        : REST / JSON (file uploads use multipart/form-data, field = "file")
+Generated Date    : 2026-12-25
+
+----------------------------------------------------------------------------------------
+1. HTTP METHOD SUMMARY (ALL 124 APIS)
+----------------------------------------------------------------------------------------
+Total Endpoints   : 124
+Total Modules     : 16
+  - GET           : 66  (Read / List / Reports / Downloads / Exports / Health)
+  - POST          : 28  (Create / Auth Actions / Upload / Import / Workflow Actions)
+  - PATCH         : 20  (Partial Updates / Status / Assign / Settings / Mark Read)
+  - PUT           : 0   (This API uses PATCH for updates, not PUT)
+  - DELETE        : 10  (Soft-Deletes / Remove Member)
+
+Module Breakdown:
+  System           :  4 APIs   [GET:4]
+  Auth             : 10 APIs   [POST:9  GET:1]
+  Organizations    :  7 APIs   [POST:1  GET:3  PATCH:2  DELETE:1]
+  Users            : 11 APIs   [POST:1  GET:5  PATCH:4  DELETE:1]
+  Departments      :  9 APIs   [POST:1  GET:5  PATCH:2  DELETE:1]
+  Projects         : 12 APIs   [POST:2  GET:6  PATCH:2  DELETE:2]
+  Tasks            : 13 APIs   [POST:2  GET:4  PATCH:5  DELETE:2]
+  Documents        :  6 APIs   [POST:1  GET:3  PATCH:1  DELETE:1]
+  Attendance       :  9 APIs   [POST:2  GET:6  PATCH:1]
+  Notifications    :  7 APIs   [POST:1  GET:3  PATCH:2  DELETE:1]
+  Workflows        : 10 APIs   [POST:4  GET:4  PATCH:1  DELETE:1]
+  Analytics        :  7 APIs   [GET:7]
+  Reports          :  6 APIs   [GET:6]
+  Import           :  4 APIs   [POST:4]
+  Export           :  5 APIs   [GET:5]
+  Audit Logs       :  4 APIs   [GET:4]
+
+Verified Sync     : 124/124 Express routes match Postman collection 1-to-1.
+
+----------------------------------------------------------------------------------------
+2. HOW TO SET UP & TEST IN POSTMAN (STEP BY STEP)
+----------------------------------------------------------------------------------------
+Step 1: Start the server (automatically starts local persistent MongoDB):
+        npm run dev
+
+Step 2: Import the ready-made collection into Postman:
+        Postman -> Import -> postman/WorkSphere.postman_collection.json
+
+Step 3: Collection Variables (already defined inside the collection):
+        {{baseUrl}} = "http://localhost:3000/api/v1"
+        {{accessToken}} = ""
+        {{refreshToken}} = ""
+        {{organizationId}} = ""
+        {{userId}} = ""
+        {{departmentId}} = ""
+        {{projectId}} = ""
+        {{taskId}} = ""
+        {{commentId}} = ""
+        {{documentId}} = ""
+        {{attendanceId}} = ""
+        {{notificationId}} = ""
+        {{workflowId}} = ""
+        {{executionId}} = ""
+        {{auditLogId}} = ""
+
+Step 4: Authentication & Headers:
+        - Public routes (no token): GET /system/health, POST /auth/register,
+          POST /auth/login, POST /auth/refresh-token, POST /auth/forgot-password,
+          POST /auth/reset-password, POST /auth/verify-email.
+        - All other routes require header:
+            Authorization: Bearer {{accessToken}}
+          (Postman collection inherits Bearer auth automatically!)
+        - Also set as httpOnly cookies: worksphere_access_token, worksphere_refresh_token.
+        - Organization header for super_admin on org-scoped routes:
+            x-organization-id: {{organizationId}}
+          (Non-super-admin users are automatically pinned to their own org; sending
+           another org ID returns 403 Forbidden.)
+        - JSON body routes require header: Content-Type: application/json
+        - File Upload & CSV Import routes use: Body -> form-data -> key "file" (Type: File)
+
+Step 5: Recommended Manual Testing Order (End to End):
+        1) GET  /system/health                    -> confirm database is "connected"
+        2) POST /auth/login (super_admin)         -> creds are in your .env file
+           (Get SUPER_ADMIN_EMAIL & SUPER_ADMIN_PASSWORD from .env)
+        3) POST /auth/register (with orgName)     -> creates your own Org + org_admin
+           (Auto-saves accessToken, refreshToken, organizationId, userId!)
+        4) GET  /auth/me                          -> confirm role & permissions
+        5) GET  /system/logs?level=emails         -> (as super_admin) grab verification token
+        6) POST /auth/verify-email                -> verify the registered email
+        7) POST /departments                      -> saves {{departmentId}}
+        8) POST /users                            -> create an employee (saves {{userId}})
+        9) POST /projects                         -> saves {{projectId}}
+       10) POST /tasks                            -> saves {{taskId}}
+       11) POST /tasks/:id/comments               -> saves {{commentId}}
+       12) POST /documents/upload                 -> saves {{documentId}}
+       13) GET  /documents/:id/download           -> verify downloaded file bytes
+       14) POST /attendance/check-in              -> saves {{attendanceId}}
+       15) POST /attendance/check-out             -> verify workedMinutes computed
+       16) POST /notifications                    -> saves {{notificationId}}
+       17) POST /workflows -> activate -> execute -> saves {{workflowId}}, {{executionId}}
+       18) GET  /analytics/* & /reports/*         -> test JSON and ?format=csv
+       19) POST /import/* (CSV) & GET /export/*   -> test streaming CSV I/O
+       20) GET  /audit-logs & /activity-logs      -> verify every action was logged
+       21) Test NEGATIVE cases on key endpoints: 400 (bad ID/missing field),
+           401 (no token/revoked refresh), 403 (employee calling admin route),
+           404 (non-existent/other org ID), 409 (duplicate email/code/check-in).
+
+Note on Tokens & Security:
+        - When SMTP_HOST/USER/PASS are empty in .env, emails are NOT sent by SMTP;
+          they are written as JSON lines to src/logs/emails.log.
+        - Login locks the account after 5 consecutive failed password attempts (15 min).
+        - Reusing an already-revoked refreshToken revokes ALL tokens for that user.
+
+----------------------------------------------------------------------------------------
+3. STANDARD RESPONSE & ERROR FORMATS
+----------------------------------------------------------------------------------------
+Success (Single Resource):
+{
+  "success": true,
+  "message": "Operation successful",
+  "data": { ... }
+}
+
+Success (List / Paginated):
+{
+  "success": true,
+  "message": "Operation successful",
+  "data": [ ... ],
+  "meta": {
+    "total": 25,
+    "page": 1,
+    "limit": 10,
+    "totalPages": 3,
+    "hasNextPage": true,
+    "hasPreviousPage": false
+  }
+}
+
+Common Pagination Query Params: page (default 1), limit (default 10, max 100), sortBy, sortOrder (asc|desc).
+
+Error Response:
+{
+  "success": false,
+  "message": "Validation failed",
+  "errors": [
+    { "field": "email", "message": "Valid email is required", "location": "body" }
+  ]
+}
+
+HTTP Status Codes:
+  200 OK                - Request succeeded
+  201 Created           - Resource created (or workflow executed / checked in)
+  400 Bad Request       - Validation error, invalid MongoId, bad date/file type/JSON
+  401 Unauthorized      - Missing/expired/invalid JWT or revoked refresh token
+  403 Forbidden         - Missing permission, role hierarchy, cross-org header, inactive account
+  404 Not Found         - Resource missing or belongs to another organization
+  409 Conflict          - Duplicate unique field (email, code, slug, double check-in, etc.)
+  413 Payload Too Large - Request body exceeds 2MB limit
+  429 Too Many Requests - Rate limit or account lockout triggered
+  500 Internal Error    - Unexpected server error (stack trace hidden in production)
+  503 Service Unavail.  - /system/health when MongoDB is disconnected
+
+----------------------------------------------------------------------------------------
+4. ROLES, PERMISSIONS & ENUM VALUES (FROM src/config/constants.js)
+----------------------------------------------------------------------------------------
+Roles (rank hierarchy):
+  super_admin (7)        : * (all permissions, global org access, system monitoring)
+  org_admin (6)          : all org permissions except organization:create/delete & system:read
+  hr_manager (5)         : users, departments read/update, attendance:*, documents:*, analytics/reports, import/export
+  project_manager (4)    : projects:*, tasks:*, documents:*, workflows:*, attendance checkin/read/report, analytics/reports, export
+  department_manager (3) : own dept read/update, projects create/read/update/members, tasks:*, docs, attendance, workflow read/exec
+  team_leader (2)        : project:read, task create/read/update/assign/comment, docs upload/read/download, attendance, analytics/reports
+  employee (1)           : org:read, own project:read, own task read/update/comment, docs upload/read/download, attendance:checkin, notifications:read
+
+USER_STATUS            : active, inactive, suspended
+ORGANIZATION_STATUS    : active, suspended, inactive
+PROJECT_STATUS         : planning, active, on_hold, completed, cancelled
+TASK_STATUS            : todo, in_progress, in_review, done
+PRIORITY               : low, medium, high, urgent
+ATTENDANCE_STATUS      : present, late, half_day, absent, on_leave
+NOTIFICATION_TYPES     : info, success, warning, error, task, project, attendance, workflow, system
+DOCUMENT_CATEGORIES    : general, contract, invoice, report, specification, image, other
+DOCUMENT_VISIBILITY    : organization, project, private
+WORKFLOW_STATUS        : draft, active, inactive
+WORKFLOW_TRIGGERS      : task.created, task.assigned, task.status_changed, task.completed, task.overdue, project.created, project.status_changed, project.completed, project.member_added, attendance.checked_in, attendance.checked_out, user.created, document.uploaded, manual, scheduled
+WORKFLOW_ACTIONS       : send_notification, send_email, assign_task, update_task_status, update_task_priority, update_project_status, log_activity
+WORKFLOW_OPERATORS     : eq, ne, gt, gte, lt, lte, in, contains, exists
+
+----------------------------------------------------------------------------------------
+5. QUICK INDEX OF ALL 124 APIS (METHOD + PATH)
+----------------------------------------------------------------------------------------
+
+[System] (4)
+  001. GET    /system/health                                     | Health Check
+  002. GET    /system/status                                     | System Status
+  003. GET    /system/database-status                            | Database Status
+  004. GET    /system/logs?level=app&lines=50                    | System Logs
+
+[Auth] (10)
+  005. POST   /auth/register                                     | Register Organization + Admin
+  006. POST   /auth/login                                        | Login
+  007. POST   /auth/logout                                       | Logout
+  008. POST   /auth/refresh-token                                | Refresh Token
+  009. POST   /auth/forgot-password                              | Forgot Password
+  010. POST   /auth/reset-password                               | Reset Password
+  011. POST   /auth/change-password                              | Change Password
+  012. POST   /auth/verify-email                                 | Verify Email
+  013. POST   /auth/resend-verification                          | Resend Verification Email
+  014. GET    /auth/me                                           | Current User (Me)
+
+[Organizations] (7)
+  015. POST   /organizations                                     | Create Organization
+  016. GET    /organizations?page=1&limit=10                     | List Organizations
+  017. GET    /organizations/{{organizationId}}                  | Get Organization
+  018. PATCH  /organizations/{{organizationId}}                  | Update Organization
+  019. DELETE /organizations/{{organizationId}}                  | Delete Organization
+  020. GET    /organizations/{{organizationId}}/settings         | Get Organization Settings
+  021. PATCH  /organizations/{{organizationId}}/settings         | Update Organization Settings
+
+[Users] (11)
+  022. POST   /users                                             | Create User
+  023. GET    /users?page=1&limit=10&sortBy=createdAt&sortOrder=desc | List Users
+  024. GET    /users/{{userId}}                                  | Get User
+  025. PATCH  /users/{{userId}}                                  | Update User
+  026. DELETE /users/{{userId}}                                  | Delete User
+  027. PATCH  /users/{{userId}}/role                             | Assign Role
+  028. PATCH  /users/{{userId}}/status                           | Update Status
+  029. PATCH  /users/{{userId}}/department                       | Assign Department
+  030. GET    /users/{{userId}}/projects                         | Get User Projects
+  031. GET    /users/{{userId}}/tasks                            | Get User Tasks
+  032. GET    /users/{{userId}}/activity                         | Get User Activity
+
+[Departments] (9)
+  033. POST   /departments                                       | Create Department
+  034. GET    /departments?page=1&limit=10                       | List Departments
+  035. GET    /departments/{{departmentId}}                      | Get Department
+  036. PATCH  /departments/{{departmentId}}                      | Update Department
+  037. DELETE /departments/{{departmentId}}                      | Delete Department
+  038. PATCH  /departments/{{departmentId}}/manager              | Assign Manager
+  039. GET    /departments/{{departmentId}}/employees            | Get Department Employees
+  040. GET    /departments/{{departmentId}}/projects             | Get Department Projects
+  041. GET    /departments/{{departmentId}}/statistics           | Get Department Statistics
+
+[Projects] (12)
+  042. POST   /projects                                          | Create Project
+  043. GET    /projects?page=1&limit=10                          | List Projects
+  044. GET    /projects/{{projectId}}                            | Get Project
+  045. PATCH  /projects/{{projectId}}                            | Update Project
+  046. DELETE /projects/{{projectId}}                            | Delete Project
+  047. PATCH  /projects/{{projectId}}/status                     | Update Project Status
+  048. POST   /projects/{{projectId}}/members                    | Add Project Member
+  049. DELETE /projects/{{projectId}}/members/{{userId}}         | Remove Project Member
+  050. GET    /projects/{{projectId}}/members                    | Get Project Members
+  051. GET    /projects/{{projectId}}/tasks                      | Get Project Tasks
+  052. GET    /projects/{{projectId}}/activity                   | Get Project Activity
+  053. GET    /projects/{{projectId}}/documents                  | Get Project Documents
+
+[Tasks] (13)
+  054. POST   /tasks                                             | Create Task
+  055. GET    /tasks?page=1&limit=10&status=todo                 | List Tasks
+  056. GET    /tasks/{{taskId}}                                  | Get Task
+  057. PATCH  /tasks/{{taskId}}                                  | Update Task
+  058. DELETE /tasks/{{taskId}}                                  | Delete Task
+  059. PATCH  /tasks/{{taskId}}/status                           | Update Task Status
+  060. PATCH  /tasks/{{taskId}}/assign                           | Assign Task
+  061. PATCH  /tasks/{{taskId}}/priority                         | Update Task Priority
+  062. POST   /tasks/{{taskId}}/comments                         | Create Comment
+  063. GET    /tasks/{{taskId}}/comments                         | List Comments
+  064. PATCH  /tasks/{{taskId}}/comments/{{commentId}}           | Update Comment
+  065. DELETE /tasks/{{taskId}}/comments/{{commentId}}           | Delete Comment
+  066. GET    /tasks/{{taskId}}/activity                         | Get Task Activity
+
+[Documents] (6)
+  067. POST   /documents/upload                                  | Upload Document
+  068. GET    /documents?page=1&limit=10                         | List Documents
+  069. GET    /documents/{{documentId}}                          | Get Document
+  070. GET    /documents/{{documentId}}/download                 | Download Document
+  071. PATCH  /documents/{{documentId}}                          | Update Document
+  072. DELETE /documents/{{documentId}}                          | Delete Document
+
+[Attendance] (9)
+  073. POST   /attendance/check-in                               | Check In
+  074. POST   /attendance/check-out                              | Check Out
+  075. GET    /attendance?page=1&limit=10                        | List Attendance
+  076. GET    /attendance/me?page=1&limit=10                     | My Attendance
+  077. GET    /attendance/{{attendanceId}}                       | Get Attendance Record
+  078. PATCH  /attendance/{{attendanceId}}                       | Update Attendance
+  079. GET    /attendance/reports/daily?date=2026-12-24          | Daily Report
+  080. GET    /attendance/reports/monthly?month=2026-12          | Monthly Report
+  081. GET    /attendance/employee/{{userId}}?page=1&limit=10    | Employee Attendance
+
+[Notifications] (7)
+  082. POST   /notifications                                     | Create Notification
+  083. GET    /notifications?page=1&limit=10                     | List Notifications
+  084. GET    /notifications/unread                              | Unread Notifications
+  085. GET    /notifications/{{notificationId}}                  | Get Notification
+  086. PATCH  /notifications/{{notificationId}}/read             | Mark As Read
+  087. PATCH  /notifications/read-all                            | Mark All As Read
+  088. DELETE /notifications/{{notificationId}}                  | Delete Notification
+
+[Workflows] (10)
+  089. POST   /workflows                                         | Create Workflow
+  090. GET    /workflows?page=1&limit=10                         | List Workflows
+  091. GET    /workflows/{{workflowId}}                          | Get Workflow
+  092. PATCH  /workflows/{{workflowId}}                          | Update Workflow
+  093. DELETE /workflows/{{workflowId}}                          | Delete Workflow
+  094. POST   /workflows/{{workflowId}}/activate                 | Activate Workflow
+  095. POST   /workflows/{{workflowId}}/deactivate               | Deactivate Workflow
+  096. POST   /workflows/{{workflowId}}/execute                  | Execute Workflow (manual)
+  097. GET    /workflows/{{workflowId}}/executions?page=1&limit=10 | List Executions
+  098. GET    /workflows/{{workflowId}}/executions/{{executionId}} | Get Execution
+
+[Analytics] (7)
+  099. GET    /analytics/dashboard                               | Dashboard
+  100. GET    /analytics/employees                               | Employee Analytics
+  101. GET    /analytics/departments                             | Department Analytics
+  102. GET    /analytics/projects                                | Project Analytics
+  103. GET    /analytics/tasks                                   | Task Analytics
+  104. GET    /analytics/attendance                              | Attendance Analytics
+  105. GET    /analytics/workflows                               | Workflow Analytics
+
+[Reports] (6)
+  106. GET    /reports/employees?format=json&page=1&limit=50     | Employee Report
+  107. GET    /reports/departments?format=json                   | Department Report
+  108. GET    /reports/projects?format=json                      | Project Report
+  109. GET    /reports/tasks?format=json                         | Task Report
+  110. GET    /reports/attendance?format=json                    | Attendance Report
+  111. GET    /reports/workflows?format=json                     | Workflow Report
+
+[Import] (4)
+  112. POST   /import/employees                                  | Import Employees
+  113. POST   /import/departments                                | Import Departments
+  114. POST   /import/projects                                   | Import Projects
+  115. POST   /import/tasks                                      | Import Tasks
+
+[Export] (5)
+  116. GET    /export/employees                                  | Export Employees
+  117. GET    /export/departments                                | Export Departments
+  118. GET    /export/projects                                   | Export Projects
+  119. GET    /export/tasks                                      | Export Tasks
+  120. GET    /export/attendance                                 | Export Attendance
+
+[Audit Logs] (4)
+  121. GET    /audit-logs?page=1&limit=10                        | List Audit Logs
+  122. GET    /audit-logs/{{auditLogId}}                         | Get Audit Log
+  123. GET    /activity-logs?page=1&limit=10                     | List Activity Logs
+  124. GET    /users/{{userId}}/audit-logs?page=1&limit=10       | User Audit Logs
+
+========================================================================================
+6. DETAILED END-TO-END DOCUMENTATION FOR ALL 124 APIS
+========================================================================================
+
+########################################################################################
+MODULE: SYSTEM  (4 APIs)
+About : Health, monitoring, database status and logs
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #001 | GET | System > Health Check
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/system/health
+  Resolved Path   : /api/v1/system/health
+  Auth            : Public (No Auth Required)
+  Details         : Public liveness + MongoDB connection check. Use this first after running `npm run dev`.
+  Expected Status : 200 OK (503 if DB down)
+  Sample Response :
+    {
+      "success": true,
+      "message": "Service is healthy",
+      "data": {
+        "status": "healthy",
+        "uptimeSeconds": 42,
+        "database": "connected",
+        "timestamp": "2026-12-25T07:00:00.000Z"
+      }
+    }
+  Source Route    : src/routes/system.routes.js
+
+----------------------------------------------------------------------------------------
+API #002 | GET | System > System Status
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/system/status
+  Resolved Path   : /api/v1/system/status
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : system:read (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Returns application metadata, Node version, uptime, PID, DB ping latency, memory (RSS/heap), CPU/OS info, and cron status.
+  Expected Status : 200 OK (403 for non-super_admin)
+  Source Route    : src/routes/system.routes.js
+
+----------------------------------------------------------------------------------------
+API #003 | GET | System > Database Status
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/system/database-status
+  Resolved Path   : /api/v1/system/database-status
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : system:read (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Pings MongoDB and lists readyState, database name, host, latencyMs, collection names, and transactionSupport.
+  Expected Status : 200 OK (403 for non-super_admin)
+  Source Route    : src/routes/system.routes.js
+
+----------------------------------------------------------------------------------------
+API #004 | GET | System > System Logs
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/system/logs?level=app&lines=50
+  Resolved Path   : /api/v1/system/logs
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : system:read (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?level=app&lines=50
+  Details         : Reads tail of server log file (redacted by Winston). Query params: level (app | error | emails), lines (1..1000, default 200). Use level=emails to read verification / password reset tokens when SMTP is empty!
+  Expected Status : 200 OK (400 if invalid level/lines)
+  Source Route    : src/routes/system.routes.js
+
+########################################################################################
+MODULE: AUTH  (10 APIs)
+About : Registration, login, tokens, password and email verification
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #005 | POST | Auth > Register Organization + Admin
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/register
+  Resolved Path   : /api/v1/auth/register
+  Auth            : Public (No Auth Required)
+  Rate Limit      : Stricter authLimiter (AUTH_RATE_LIMIT_MAX per RATE_LIMIT_WINDOW_MINUTES)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Two modes:
+      1) Create a NEW organization + org_admin: provide organizationName (do NOT send organizationId/organizationSlug).
+      2) Join an EXISTING organization as employee: provide organizationId or organizationSlug (requires org setting allowSelfRegistration=true).
+      Sets httpOnly cookies (worksphere_access_token, worksphere_refresh_token) and returns accessToken + refreshToken.
+      Also sends an email verification token (written to src/logs/emails.log when SMTP is empty).
+  Validation      : firstName (1..80, req), lastName (1..80, req), email (valid email, req), password (8..128, >=1 letter & >=1 number, req), organizationName (2..150, opt), organizationId (MongoId, opt), organizationSlug (2..100, opt), phone (<=30, opt), designation (<=100, opt).
+  Expected Status : 201 Created (400 invalid input, 403 self-registration disabled / maxUsers reached, 409 duplicate email)
+  Postman Body (JSON - raw):
+    {
+      "firstName": "Org",
+      "lastName": "Admin",
+      "email": "admin@example.com",
+      "password": "Password123",
+      "organizationName": "Example Corp"
+    }
+  Auto-Saves Vars : {{accessToken}}, {{refreshToken}}, {{organizationId}}, {{userId}}
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #006 | POST | Auth > Login
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/login
+  Resolved Path   : /api/v1/auth/login
+  Auth            : Public (No Auth Required)
+  Rate Limit      : Stricter authLimiter (AUTH_RATE_LIMIT_MAX per RATE_LIMIT_WINDOW_MINUTES)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Authenticates user and returns JWT accessToken (default 15m) + rotating refreshToken (default 7d) and sets httpOnly cookies. If the same email exists in multiple organizations, include organizationId or organizationSlug. Login with SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD from .env to test super_admin endpoints.
+  Validation      : email (valid email, req), password (non-empty string, req), organizationId (MongoId, opt), organizationSlug (string, opt).
+  Expected Status : 200 OK (401 invalid credentials, 403 inactive user/org, 429 locked after 5 failed attempts)
+  Postman Body (JSON - raw):
+    {
+      "email": "admin@example.com",
+      "password": "Password123"
+    }
+  Auto-Saves Vars : {{accessToken}}, {{refreshToken}}, {{organizationId}}, {{userId}}
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #007 | POST | Auth > Logout
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/logout
+  Resolved Path   : /api/v1/auth/logout
+  Auth            : Optional Auth (works with or without Bearer token)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Optional auth. Revokes the supplied refreshToken (body or cookie). If authenticated and no refreshToken is sent, revokes ALL active refresh tokens for that user. Clears auth cookies.
+  Validation      : refreshToken (string, opt).
+  Expected Status : 200 OK
+  Postman Body (JSON - raw):
+    {
+      "refreshToken": "{{refreshToken}}"
+    }
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #008 | POST | Auth > Refresh Token
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/refresh-token
+  Resolved Path   : /api/v1/auth/refresh-token
+  Auth            : Public (No Auth Required)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Rotates refresh token and issues a fresh accessToken + new refreshToken. SECURITY: reusing an already-revoked refresh token triggers reuse detection and revokes the ENTIRE user token family.
+  Validation      : refreshToken (string in body OR httpOnly cookie).
+  Expected Status : 200 OK (401 missing/invalid/expired/revoked refresh token)
+  Postman Body (JSON - raw):
+    {
+      "refreshToken": "{{refreshToken}}"
+    }
+  Auto-Saves Vars : {{accessToken}}, {{refreshToken}}, {{organizationId}}, {{userId}}
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #009 | POST | Auth > Forgot Password
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/forgot-password
+  Resolved Path   : /api/v1/auth/forgot-password
+  Auth            : Public (No Auth Required)
+  Rate Limit      : Stricter authLimiter (AUTH_RATE_LIMIT_MAX per RATE_LIMIT_WINDOW_MINUTES)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Generates a hashed password reset token (default expiry: 30m) and sends reset link (written to src/logs/emails.log when SMTP is not configured). Retrieve the token via GET /system/logs?level=emails or from src/logs/emails.log.
+  Validation      : email (valid email, req), organizationId (MongoId, opt), organizationSlug (string, opt).
+  Expected Status : 200 OK (generic message to prevent email enumeration)
+  Postman Body (JSON - raw):
+    {
+      "email": "admin@example.com"
+    }
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #010 | POST | Auth > Reset Password
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/reset-password
+  Resolved Path   : /api/v1/auth/reset-password
+  Auth            : Public (No Auth Required)
+  Rate Limit      : Stricter authLimiter (AUTH_RATE_LIMIT_MAX per RATE_LIMIT_WINDOW_MINUTES)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Resets password using the token from forgot-password email, clears login lockout attempts, revokes all active sessions, and clears auth cookies.
+  Validation      : token (non-empty string, req), password (8..128, >=1 letter & >=1 number, req).
+  Expected Status : 200 OK (400 invalid/expired token)
+  Postman Body (JSON - raw):
+    {
+      "token": "reset-token-from-email",
+      "password": "NewPassword123"
+    }
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #011 | POST | Auth > Change Password
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/change-password
+  Resolved Path   : /api/v1/auth/change-password
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Changes password for the logged-in user, updates passwordChangedAt (invalidating old access tokens), revokes all refresh tokens, and clears cookies. Log in again after calling this.
+  Validation      : currentPassword (non-empty, req), newPassword (8..128, >=1 letter & >=1 number, req).
+  Expected Status : 200 OK (400 wrong currentPassword or same password, 401 unauthenticated)
+  Postman Body (JSON - raw):
+    {
+      "currentPassword": "Password123",
+      "newPassword": "NewPassword123"
+    }
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #012 | POST | Auth > Verify Email
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/verify-email
+  Resolved Path   : /api/v1/auth/verify-email
+  Auth            : Public (No Auth Required)
+  Headers         :
+    - Content-Type: application/json
+  Details         : Marks user.isEmailVerified=true using the token from the registration/resend verification email (check src/logs/emails.log in dev).
+  Validation      : token (non-empty string, req).
+  Expected Status : 200 OK (400 invalid/expired token)
+  Postman Body (JSON - raw):
+    {
+      "token": "verification-token-from-email"
+    }
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #013 | POST | Auth > Resend Verification Email
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/auth/resend-verification
+  Resolved Path   : /api/v1/auth/resend-verification
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Issues a new email verification token (default expiry: 24h) and sends/logs the verification link for the logged-in user.
+  Expected Status : 200 OK (400 already verified)
+  Postman Body    : None required
+  Source Route    : src/routes/auth.routes.js
+
+----------------------------------------------------------------------------------------
+API #014 | GET | Auth > Current User (Me)
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/auth/me
+  Resolved Path   : /api/v1/auth/me
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Returns the logged-in user profile (with populated department, manager, organization), their role object, and effective permission keys.
+  Expected Status : 200 OK (401 unauthenticated)
+  Source Route    : src/routes/auth.routes.js
+
+########################################################################################
+MODULE: ORGANIZATIONS  (7 APIs)
+About : Organization management and settings (super admin / org admin)
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #015 | POST | Organizations > Create Organization
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/organizations
+  Resolved Path   : /api/v1/organizations
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:create (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Super admin only. Creates a new tenant organization with optional initial settings (slug auto-generated from name if omitted).
+  Validation      : name (2..150, req), slug (lowercase a-z0-9-, 2..100, opt), email (opt), phone (<=30, opt), website (<=200, opt), industry (<=100, opt), status (active|suspended|inactive, opt), settings (object, opt).
+  Expected Status : 201 Created (403 non-super_admin, 409 duplicate slug)
+  Postman Body (JSON - raw):
+    {
+      "name": "Example Corp",
+      "email": "contact@example.com",
+      "website": "https://example.com",
+      "industry": "Technology"
+    }
+  Auto-Saves Vars : {{organizationId}}
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #016 | GET | Organizations > List Organizations
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/organizations?page=1&limit=10
+  Resolved Path   : /api/v1/organizations
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:read (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10
+  Details         : Super admin lists ALL non-deleted organizations; org_admin / employee sees only their own organization. Supports page, limit, status, search, sortBy, sortOrder.
+  Expected Status : 200 OK
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #017 | GET | Organizations > Get Organization
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/organizations/{{organizationId}}
+  Resolved Path   : /api/v1/organizations/{{organizationId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:read (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Returns organization details plus live stats: { users, departments, projects } counts.
+  Expected Status : 200 OK (404 not found / different org)
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #018 | PATCH | Organizations > Update Organization
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/organizations/{{organizationId}}
+  Resolved Path   : /api/v1/organizations/{{organizationId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:update (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Updates organization profile fields, status, or deep-merged settings. Only super_admin can change slug.
+  Validation      : name, email, phone, address, city, state, country, postalCode, website, logoUrl, industry, status, settings (all optional).
+  Expected Status : 200 OK (403 changing slug as non-super_admin, 409 duplicate slug)
+  Postman Body (JSON - raw):
+    {
+      "phone": "9876543210",
+      "city": "Hyderabad"
+    }
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #019 | DELETE | Organizations > Delete Organization
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/organizations/{{organizationId}}
+  Resolved Path   : /api/v1/organizations/{{organizationId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:delete (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Super admin only. Soft-deletes the organization (status=inactive), suspends & soft-deletes its users, and revokes all its refresh tokens (inside a transaction when supported).
+  Expected Status : 200 OK (403 non-super_admin)
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #020 | GET | Organizations > Get Organization Settings
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/organizations/{{organizationId}}/settings
+  Resolved Path   : /api/v1/organizations/{{organizationId}}/settings
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:settings (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Returns { organizationId, settings } including timezone, workingHours, workingDays, lateGraceMinutes, halfDayMinutes, currency, dateFormat, allowSelfRegistration, notifications, features, maxUsers.
+  Expected Status : 200 OK
+  Source Route    : src/routes/organization.routes.js
+
+----------------------------------------------------------------------------------------
+API #021 | PATCH | Organizations > Update Organization Settings
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/organizations/{{organizationId}}/settings
+  Resolved Path   : /api/v1/organizations/{{organizationId}}/settings
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : organization:settings (super_admin always allowed)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Deep-merges partial settings into the organization settings object. Set allowSelfRegistration=true here to test joining an existing org via POST /auth/register.
+  Validation      : timezone, workingHours.{start,end} (HH:MM), workingDays ([0..6]), lateGraceMinutes (0..180), halfDayMinutes (0..720), currency (3 chars), dateFormat, allowSelfRegistration (bool), notifications.{email,inApp}, features.{attendance,workflows,documents}, maxUsers (>=0).
+  Expected Status : 200 OK (400 workingDays empty or end <= start)
+  Postman Body (JSON - raw):
+    {
+      "timezone": "Asia/Kolkata",
+      "lateGraceMinutes": 15,
+      "workingHours": {
+        "start": "09:00",
+        "end": "18:00"
+      },
+      "allowSelfRegistration": true
+    }
+  Source Route    : src/routes/organization.routes.js
+
+########################################################################################
+MODULE: USERS  (11 APIs)
+About : Employee management, role/department assignment and user activity
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #022 | POST | Users > Create User
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/users
+  Resolved Path   : /api/v1/users
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:create (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Creates an employee/user in the target organization. Emits workflow event `user.created`. HR managers cannot assign non-employee roles. Org admins cannot create super_admin.
+  Validation      : firstName, lastName, email, password (8..128, letter+number) required; optional role, department (MongoId), manager (MongoId), status, employeeId, designation, phone, dateOfJoining (ISO), dateOfBirth (ISO), gender (male|female|other), address.
+  Expected Status : 201 Created (403 assigning non-employee role without user:assign_role / equal-or-higher role / maxUsers reached, 409 duplicate email)
+  Postman Body (JSON - raw):
+    {
+      "firstName": "Jane",
+      "lastName": "Doe",
+      "email": "jane@example.com",
+      "password": "Password123",
+      "role": "employee",
+      "department": "{{departmentId}}",
+      "designation": "Software Engineer",
+      "employeeId": "EMP-001"
+    }
+  Auto-Saves Vars : {{userId}}
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #023 | GET | Users > List Users
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users?page=1&limit=10&sortBy=createdAt&sortOrder=desc
+  Resolved Path   : /api/v1/users
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10&sortBy=createdAt&sortOrder=desc
+  Details         : Paginated user list within the organization. Query: page, limit, role, status, department, manager, search, sortBy, sortOrder.
+  Expected Status : 200 OK
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #024 | GET | Users > Get User
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users/{{userId}}
+  Resolved Path   : /api/v1/users/{{userId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Self is always allowed even without user:read permission. Returns user with populated department and manager.
+  Expected Status : 200 OK (403 if not self and lacks user:read, 404 other org)
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #025 | PATCH | Users > Update User
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/users/{{userId}}
+  Resolved Path   : /api/v1/users/{{userId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Self can update profile fields (firstName, lastName, phone, dateOfBirth, gender, address, avatarUrl, preferences, designation). Admins with user:update can update admin fields too. Changing status to inactive/suspended revokes tokens.
+  Expected Status : 200 OK (403 self trying to change role/status/department/manager/employeeId/dateOfJoining/password, 409 duplicate email)
+  Postman Body (JSON - raw):
+    {
+      "designation": "Senior Software Engineer",
+      "phone": "9999999999"
+    }
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #026 | DELETE | Users > Delete User
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/users/{{userId}}
+  Resolved Path   : /api/v1/users/{{userId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:delete (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Soft-deletes user (status=inactive), revokes all refresh tokens, and removes them from project member lists.
+  Expected Status : 200 OK (400 deleting self, 403 higher role)
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #027 | PATCH | Users > Assign Role
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/users/{{userId}}/role
+  Resolved Path   : /api/v1/users/{{userId}}/role
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:assign_role (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Assigns role using strict privilege rank (super_admin=7 > org_admin=6 > hr_manager=5 > project_manager=4 > department_manager=3 > team_leader=2 > employee=1). You cannot assign a role >= your own (except super_admin).
+  Validation      : role (one of ROLE_VALUES, req).
+  Expected Status : 200 OK (400 changing own role, 403 role rank hierarchy)
+  Postman Body (JSON - raw):
+    {
+      "role": "project_manager"
+    }
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #028 | PATCH | Users > Update Status
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/users/{{userId}}/status
+  Resolved Path   : /api/v1/users/{{userId}}/status
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:update (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Sets status to active | inactive | suspended. Setting non-active revokes all refresh tokens immediately.
+  Expected Status : 200 OK (400 deactivating self)
+  Postman Body (JSON - raw):
+    {
+      "status": "active"
+    }
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #029 | PATCH | Users > Assign Department
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/users/{{userId}}/department
+  Resolved Path   : /api/v1/users/{{userId}}/department
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : user:assign_department (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Assigns user to a department ObjectId, or clears assignment when department is null.
+  Expected Status : 200 OK (400 department not in org)
+  Postman Body (JSON - raw):
+    {
+      "department": "{{departmentId}}"
+    }
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #030 | GET | Users > Get User Projects
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users/{{userId}}/projects
+  Resolved Path   : /api/v1/users/{{userId}}/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Lists projects where the target user is manager or member (filtered by requester visibility). Query: page, limit, sortBy, sortOrder.
+  Expected Status : 200 OK
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #031 | GET | Users > Get User Tasks
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users/{{userId}}/tasks
+  Resolved Path   : /api/v1/users/{{userId}}/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Lists tasks assigned to or reported by the target user. Query: page, limit, status, priority, project.
+  Expected Status : 200 OK
+  Source Route    : src/routes/user.routes.js
+
+----------------------------------------------------------------------------------------
+API #032 | GET | Users > Get User Activity
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users/{{userId}}/activity
+  Resolved Path   : /api/v1/users/{{userId}}/activity
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Lists ActivityLog entries performed by or targeting the user (self allowed without audit:read). Query: page, limit, entityType, action.
+  Expected Status : 200 OK
+  Source Route    : src/routes/user.routes.js
+
+########################################################################################
+MODULE: DEPARTMENTS  (9 APIs)
+About : Department CRUD, manager assignment and statistics
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #033 | POST | Departments > Create Department
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/departments
+  Resolved Path   : /api/v1/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:create (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Creates a department. Code is normalized to uppercase. If manager is provided, also sets that user's department to this department.
+  Validation      : name (2..120, req), code (1..20, req), description, manager (MongoId|null), parentDepartment (MongoId|null), status (active|inactive), location, budget (>=0).
+  Expected Status : 201 Created (409 duplicate name or code in org)
+  Postman Body (JSON - raw):
+    {
+      "name": "Engineering",
+      "code": "ENG",
+      "description": "Product engineering",
+      "budget": 100000,
+      "location": "Hyderabad"
+    }
+  Auto-Saves Vars : {{departmentId}}
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #034 | GET | Departments > List Departments
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/departments?page=1&limit=10
+  Resolved Path   : /api/v1/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists departments with dynamically aggregated employeeCount and projectCount. Query: page, limit, status, manager, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #035 | GET | Departments > Get Department
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}
+  Resolved Path   : /api/v1/departments/{{departmentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns department details with stats: { employees, projects, tasks }.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #036 | PATCH | Departments > Update Department
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}
+  Resolved Path   : /api/v1/departments/{{departmentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Updates department fields. Department managers can update only their own department.
+  Expected Status : 200 OK (400 self-parent, 403 department_manager editing another dept, 409 duplicate name/code)
+  Postman Body (JSON - raw):
+    {
+      "description": "Platform engineering",
+      "budget": 150000
+    }
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #037 | DELETE | Departments > Delete Department
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}
+  Resolved Path   : /api/v1/departments/{{departmentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:delete (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes department (status=inactive) and clears references on users, projects, and child departments.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #038 | PATCH | Departments > Assign Manager
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}/manager
+  Resolved Path   : /api/v1/departments/{{departmentId}}/manager
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:assign_manager (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Assigns or clears (null) the department manager, updates the manager's department field, and sends an in-app notification to the new manager.
+  Expected Status : 200 OK (403 non-admin)
+  Postman Body (JSON - raw):
+    {
+      "manager": "{{userId}}"
+    }
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #039 | GET | Departments > Get Department Employees
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}/employees
+  Resolved Path   : /api/v1/departments/{{departmentId}}/employees
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists non-deleted employees in the department. Query: page, limit, status, role, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #040 | GET | Departments > Get Department Projects
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}/projects
+  Resolved Path   : /api/v1/departments/{{departmentId}}/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists projects in the department visible to the current user. Query: page, limit, status, priority.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+----------------------------------------------------------------------------------------
+API #041 | GET | Departments > Get Department Statistics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/departments/{{departmentId}}/statistics
+  Resolved Path   : /api/v1/departments/{{departmentId}}/statistics
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : department:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Aggregated real-time statistics: employees by role/status, projects by status/avgProgress/totalBudget, tasks by status/completionRate, and today's attendance breakdown.
+  Expected Status : 200 OK
+  Source Route    : src/routes/department.routes.js
+
+########################################################################################
+MODULE: PROJECTS  (12 APIs)
+About : Projects, members, status, tasks, documents and activity
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #042 | POST | Projects > Create Project
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/projects
+  Resolved Path   : /api/v1/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:create (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Creates project (code uppercased, manager defaults to creator and is always included in members). Notifies added members and emits workflow event `project.created`.
+  Validation      : name (2..150, req), code (2..30, req), description, manager (MongoId), department (MongoId|null), members (MongoId[]), status, priority, startDate (ISO), endDate (>=startDate), budget (>=0), tags (string[]).
+  Expected Status : 201 Created (400 invalid dates/users/dept, 403 PM assigning another manager, 409 duplicate code)
+  Postman Body (JSON - raw):
+    {
+      "name": "WorkSphere Platform",
+      "code": "WS",
+      "description": "Enterprise resource and workflow management platform",
+      "manager": "{{userId}}",
+      "department": "{{departmentId}}",
+      "members": [
+        "{{userId}}"
+      ],
+      "status": "planning",
+      "priority": "high",
+      "startDate": "2026-01-01",
+      "endDate": "2026-12-31",
+      "budget": 50000
+    }
+  Auto-Saves Vars : {{projectId}}
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #043 | GET | Projects > List Projects
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects?page=1&limit=10
+  Resolved Path   : /api/v1/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists projects visible to the user (admins see all; others see projects where manager/member/creator or own dept). Query: page, limit, status, priority, department, manager, isArchived, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #044 | GET | Projects > Get Project
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects/{{projectId}}
+  Resolved Path   : /api/v1/projects/{{projectId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns project with populated manager, department, and members.
+  Expected Status : 200 OK (403 no project access)
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #045 | PATCH | Projects > Update Project
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/projects/{{projectId}}
+  Resolved Path   : /api/v1/projects/{{projectId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Updates project fields. Setting status=completed sets completedAt and progress=100 (unless progress explicitly passed). Emits workflow events on status change/completion.
+  Expected Status : 200 OK (403 cannot transfer manager unless admin/dept_manager, 409 duplicate code)
+  Postman Body (JSON - raw):
+    {
+      "description": "Updated description",
+      "priority": "urgent"
+    }
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #046 | DELETE | Projects > Delete Project
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/projects/{{projectId}}
+  Resolved Path   : /api/v1/projects/{{projectId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:delete (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes project and cascades soft-delete to all tasks in that project.
+  Expected Status : 200 OK
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #047 | PATCH | Projects > Update Project Status
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/status
+  Resolved Path   : /api/v1/projects/{{projectId}}/status
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Changes project status (planning | active | on_hold | completed | cancelled), notifies members, logs activity, and emits `project.status_changed` (and `project.completed` if completed).
+  Expected Status : 200 OK
+  Postman Body (JSON - raw):
+    {
+      "status": "active"
+    }
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #048 | POST | Projects > Add Project Member
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/members
+  Resolved Path   : /api/v1/projects/{{projectId}}/members
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:manage_members (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Adds one (userId) or multiple (userIds[]) users from the same org. Notifies new members and emits `project.member_added`.
+  Expected Status : 200 OK (400 missing/invalid userId(s))
+  Postman Body (JSON - raw):
+    {
+      "userId": "{{userId}}"
+    }
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #049 | DELETE | Projects > Remove Project Member
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/members/{{userId}}
+  Resolved Path   : /api/v1/projects/{{projectId}}/members/{{userId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:manage_members (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Removes a member from the project. The project manager cannot be removed until ownership is transferred.
+  Expected Status : 200 OK (400 trying to remove manager, 404 user not a member)
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #050 | GET | Projects > Get Project Members
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/members
+  Resolved Path   : /api/v1/projects/{{projectId}}/members
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns { projectId, members[] } with user details.
+  Expected Status : 200 OK
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #051 | GET | Projects > Get Project Tasks
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/tasks
+  Resolved Path   : /api/v1/projects/{{projectId}}/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists tasks belonging to the project. Query: page, limit, status, priority, assignee, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #052 | GET | Projects > Get Project Activity
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/activity
+  Resolved Path   : /api/v1/projects/{{projectId}}/activity
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : project:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns ActivityLog entries for the project AND all tasks under the project.
+  Expected Status : 200 OK
+  Source Route    : src/routes/project.routes.js
+
+----------------------------------------------------------------------------------------
+API #053 | GET | Projects > Get Project Documents
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/projects/{{projectId}}/documents
+  Resolved Path   : /api/v1/projects/{{projectId}}/documents
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists accessible documents attached to the project. Query: page, limit, category, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/document.routes.js
+
+########################################################################################
+MODULE: TASKS  (13 APIs)
+About : Tasks, assignment, status, priorities, comments and activity
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #054 | POST | Tasks > Create Task
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/tasks
+  Resolved Path   : /api/v1/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:create (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Creates a task in a project, auto-adds assignee to project.members, recalculates project.progress, notifies assignee, and emits `task.created` (and `task.assigned` if assignee set).
+  Validation      : project (MongoId, req), title (1..200, req), description (<=5000), assignee (MongoId|null), status (todo|in_progress|in_review|done), priority (low|medium|high|urgent), startDate, dueDate (>=startDate), estimatedHours (>=0), loggedHours (>=0), tags, parentTask, position (>=0).
+  Expected Status : 201 Created (400 invalid assignee/dates, 403 no create access in project)
+  Postman Body (JSON - raw):
+    {
+      "project": "{{projectId}}",
+      "title": "Implement login page",
+      "description": "Create the login page and connect it to /auth/login",
+      "assignee": "{{userId}}",
+      "priority": "high",
+      "dueDate": "2026-12-31T00:00:00.000Z",
+      "estimatedHours": 6,
+      "tags": [
+        "frontend"
+      ]
+    }
+  Auto-Saves Vars : {{taskId}}
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #055 | GET | Tasks > List Tasks
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/tasks?page=1&limit=10&status=todo
+  Resolved Path   : /api/v1/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10&status=todo
+  Details         : Lists tasks visible to the user plus meta.overdueCount. Query: page, limit, project, status, priority, assignee, department, overdue (true|false), startDate, endDate, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #056 | GET | Tasks > Get Task
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}
+  Resolved Path   : /api/v1/tasks/{{taskId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns task with populated assignee, reporter, project, department, and virtual isOverdue.
+  Expected Status : 200 OK (403 no task access)
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #057 | PATCH | Tasks > Update Task
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}
+  Resolved Path   : /api/v1/tasks/{{taskId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Assignees may update ONLY status, loggedHours, and description. Managers/admins can update all fields. Automatically updates completedAt and recalculates project.progress. Emits workflow events on status/assignee changes.
+  Expected Status : 200 OK (403 assignee editing restricted fields)
+  Postman Body (JSON - raw):
+    {
+      "description": "Updated task description",
+      "loggedHours": 2
+    }
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #058 | DELETE | Tasks > Delete Task
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}
+  Resolved Path   : /api/v1/tasks/{{taskId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:delete (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes task and its comments, then recalculates project.progress.
+  Expected Status : 200 OK
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #059 | PATCH | Tasks > Update Task Status
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/status
+  Resolved Path   : /api/v1/tasks/{{taskId}}/status
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Changes task status (todo | in_progress | in_review | done), updates completedAt, recalculates project.progress, and emits `task.status_changed` (and `task.completed` if done).
+  Expected Status : 200 OK
+  Postman Body (JSON - raw):
+    {
+      "status": "in_progress"
+    }
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #060 | PATCH | Tasks > Assign Task
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/assign
+  Resolved Path   : /api/v1/tasks/{{taskId}}/assign
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:assign (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Assigns or unassigns (null) a task, auto-adds assignee to project.members, notifies assignee, and emits `task.assigned`.
+  Expected Status : 200 OK
+  Postman Body (JSON - raw):
+    {
+      "assignee": "{{userId}}"
+    }
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #061 | PATCH | Tasks > Update Task Priority
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/priority
+  Resolved Path   : /api/v1/tasks/{{taskId}}/priority
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Updates task priority (low | medium | high | urgent).
+  Expected Status : 200 OK
+  Postman Body (JSON - raw):
+    {
+      "priority": "urgent"
+    }
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #062 | POST | Tasks > Create Comment
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/comments
+  Resolved Path   : /api/v1/tasks/{{taskId}}/comments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:comment (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Adds a comment (supports parentComment replies and mentions[] user IDs). Increments task.commentCount and notifies assignee, reporter, and mentioned users.
+  Validation      : content (1..5000, req), parentComment (MongoId|null, opt), mentions (MongoId[], opt).
+  Expected Status : 201 Created
+  Postman Body (JSON - raw):
+    {
+      "content": "Started working on this task."
+    }
+  Auto-Saves Vars : {{commentId}}
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #063 | GET | Tasks > List Comments
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/comments
+  Resolved Path   : /api/v1/tasks/{{taskId}}/comments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists non-deleted comments oldest-first. Query: page, limit, parentComment.
+  Expected Status : 200 OK
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #064 | PATCH | Tasks > Update Comment
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/comments/{{commentId}}
+  Resolved Path   : /api/v1/tasks/{{taskId}}/comments/{{commentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:comment (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Edits comment content and sets isEdited=true, editedAt.
+  Expected Status : 200 OK (403 editing someone else's comment unless admin)
+  Postman Body (JSON - raw):
+    {
+      "content": "Updated comment."
+    }
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #065 | DELETE | Tasks > Delete Comment
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/comments/{{commentId}}
+  Resolved Path   : /api/v1/tasks/{{taskId}}/comments/{{commentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:comment (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes comment and decrements task.commentCount.
+  Expected Status : 200 OK (403 not author/task-manager/admin)
+  Source Route    : src/routes/task.routes.js
+
+----------------------------------------------------------------------------------------
+API #066 | GET | Tasks > Get Task Activity
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/tasks/{{taskId}}/activity
+  Resolved Path   : /api/v1/tasks/{{taskId}}/activity
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : task:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Lists ActivityLog entries for the task.
+  Expected Status : 200 OK
+  Source Route    : src/routes/task.routes.js
+
+########################################################################################
+MODULE: DOCUMENTS  (6 APIs)
+About : Secure file upload, metadata, download and deletion
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #067 | POST | Documents > Upload Document
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/documents/upload
+  Resolved Path   : /api/v1/documents/upload
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:upload (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: multipart/form-data  (set automatically by Postman)
+  Details         : Multipart form-data upload! Field name MUST be `file`. Allowed: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, PNG, JPG, JPEG, GIF, WEBP, ZIP (max 10 MB default). Moves file from uploads/temporary to uploads/documents and emits `document.uploaded`.
+  Validation      : file (multipart file, req); optional text fields: title, description, category, visibility (organization|project|private), project (MongoId), task (MongoId).
+  Expected Status : 201 Created (400 missing file or disallowed type/size > MAX_FILE_SIZE_MB)
+  Postman Body (form-data):
+    - title (Type: Text) = "Project Specification"
+    - project (Type: Text) = "{{projectId}}"
+    - category (Type: Text) = "specification"
+    - visibility (Type: Text) = "project"
+    - file (Type: File) -> select a local file (Select a PDF/DOCX/XLSX/TXT/PNG/JPEG file (max 10 MB))
+  Auto-Saves Vars : {{documentId}}
+  Source Route    : src/routes/document.routes.js
+
+----------------------------------------------------------------------------------------
+API #068 | GET | Documents > List Documents
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/documents?page=1&limit=10
+  Resolved Path   : /api/v1/documents
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists accessible documents (private docs visible only to uploader/admins; project docs require project access). Query: page, limit, project, task, category, visibility, uploadedBy, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/document.routes.js
+
+----------------------------------------------------------------------------------------
+API #069 | GET | Documents > Get Document
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/documents/{{documentId}}
+  Resolved Path   : /api/v1/documents/{{documentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns document metadata (not the binary file).
+  Expected Status : 200 OK (403 no access)
+  Source Route    : src/routes/document.routes.js
+
+----------------------------------------------------------------------------------------
+API #070 | GET | Documents > Download Document
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/documents/{{documentId}}/download
+  Resolved Path   : /api/v1/documents/{{documentId}}/download
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:download (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams file directly from disk with backpressure and X-Content-Type-Options: nosniff. Increments downloadCount.
+  Expected Status : 200 OK (streams binary file with Content-Disposition attachment)
+  Source Route    : src/routes/document.routes.js
+
+----------------------------------------------------------------------------------------
+API #071 | PATCH | Documents > Update Document
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/documents/{{documentId}}
+  Resolved Path   : /api/v1/documents/{{documentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Updates document metadata: title, description, category, visibility, status (active|archived), project (MongoId|null).
+  Expected Status : 200 OK (403 not uploader/admin/project-manager)
+  Postman Body (JSON - raw):
+    {
+      "title": "Renamed Specification",
+      "description": "Updated metadata"
+    }
+  Source Route    : src/routes/document.routes.js
+
+----------------------------------------------------------------------------------------
+API #072 | DELETE | Documents > Delete Document
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/documents/{{documentId}}
+  Resolved Path   : /api/v1/documents/{{documentId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : document:delete (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes metadata (status=archived) and deletes the stored file from disk.
+  Expected Status : 200 OK
+  Source Route    : src/routes/document.routes.js
+
+########################################################################################
+MODULE: ATTENDANCE  (9 APIs)
+About : Check-in, check-out, records and reports
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #073 | POST | Attendance > Check In
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/attendance/check-in
+  Resolved Path   : /api/v1/attendance/check-in
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:checkin (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Creates today's UTC attendance record. Computes lateMinutes using org workingHours.start + lateGraceMinutes and sets status to present or late. Emits `attendance.checked_in`.
+  Expected Status : 201 Created (409 already checked in today)
+  Postman Body (JSON - raw):
+    {
+      "location": "Office",
+      "notes": "Starting the day"
+    }
+  Auto-Saves Vars : {{attendanceId}}
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #074 | POST | Attendance > Check Out
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/attendance/check-out
+  Resolved Path   : /api/v1/attendance/check-out
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:checkin (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Records checkOut, calculates workedMinutes and overtimeMinutes, marks half_day if workedMinutes < halfDayMinutes, and emits `attendance.checked_out`.
+  Expected Status : 200 OK (400 no check-in today, 409 already checked out)
+  Postman Body (JSON - raw):
+    {
+      "notes": "Finished for the day"
+    }
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #075 | GET | Attendance > List Attendance
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance?page=1&limit=10
+  Resolved Path   : /api/v1/attendance
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists attendance records (admins/HR see all; dept managers see own dept; others own only). Query: page, limit, user, department, status, startDate, endDate.
+  Expected Status : 200 OK (403 if employee queries another user)
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #076 | GET | Attendance > My Attendance
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance/me?page=1&limit=10
+  Resolved Path   : /api/v1/attendance/me
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Returns logged-in user's own attendance history. Query: page, limit, startDate, endDate, status.
+  Expected Status : 200 OK
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #077 | GET | Attendance > Get Attendance Record
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance/{{attendanceId}}
+  Resolved Path   : /api/v1/attendance/{{attendanceId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns a single attendance record.
+  Expected Status : 200 OK (403 no access)
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #078 | PATCH | Attendance > Update Attendance
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/attendance/{{attendanceId}}
+  Resolved Path   : /api/v1/attendance/{{attendanceId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Regularizes/updates an attendance record and recalculates workedMinutes/overtimeMinutes. Sets approvedBy to current user.
+  Expected Status : 200 OK (400 checkOut < checkIn)
+  Postman Body (JSON - raw):
+    {
+      "status": "present",
+      "notes": "Regularized by admin",
+      "isRegularized": true
+    }
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #079 | GET | Attendance > Daily Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance/reports/daily?date=2026-12-24
+  Resolved Path   : /api/v1/attendance/reports/daily
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:report (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?date=2026-12-24
+  Details         : Daily summary counts (present, late, halfDay, absent, onLeave, totalWorkedHours) plus records. Query: date (ISO), department (MongoId).
+  Expected Status : 200 OK
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #080 | GET | Attendance > Monthly Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance/reports/monthly?month=2026-12
+  Resolved Path   : /api/v1/attendance/reports/monthly
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : attendance:report (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?month=2026-12
+  Details         : Aggregated per-employee attendance summary for a month or year. Query: month (YYYY-MM) OR year (YYYY), user, department.
+  Expected Status : 200 OK
+  Source Route    : src/routes/attendance.routes.js
+
+----------------------------------------------------------------------------------------
+API #081 | GET | Attendance > Employee Attendance
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/attendance/employee/{{userId}}?page=1&limit=10
+  Resolved Path   : /api/v1/attendance/employee/{{userId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Attendance records + summary (in meta) for a specific employee. Query: page, limit, startDate, endDate.
+  Expected Status : 200 OK (403 not self/admin/HR/dept-manager)
+  Source Route    : src/routes/attendance.routes.js
+
+########################################################################################
+MODULE: NOTIFICATIONS  (7 APIs)
+About : User notifications and read status
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #082 | POST | Notifications > Create Notification
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/notifications
+  Resolved Path   : /api/v1/notifications
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:create (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - Content-Type: application/json
+  Details         : Creates an in-app notification for a user inside the organization.
+  Validation      : recipient (MongoId, req), title (1..200, req), message (1..2000, req), type, priority (low|normal|high), relatedModel, relatedId, actionUrl.
+  Expected Status : 201 Created (400 recipient not in org)
+  Postman Body (JSON - raw):
+    {
+      "recipient": "{{userId}}",
+      "title": "Welcome",
+      "message": "Welcome to WorkSphere!",
+      "type": "info",
+      "priority": "normal"
+    }
+  Auto-Saves Vars : {{notificationId}}
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #083 | GET | Notifications > List Notifications
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/notifications?page=1&limit=10
+  Resolved Path   : /api/v1/notifications
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists current user's notifications with meta.unreadCount. Query: page, limit, isRead (true|false), type, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #084 | GET | Notifications > Unread Notifications
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/notifications/unread
+  Resolved Path   : /api/v1/notifications/unread
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Shortcut for logged-in user's unread notifications (isRead=false).
+  Expected Status : 200 OK
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #085 | GET | Notifications > Get Notification
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/notifications/{{notificationId}}
+  Resolved Path   : /api/v1/notifications/{{notificationId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Gets a single notification belonging to the logged-in user.
+  Expected Status : 200 OK (404 not owned by current user)
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #086 | PATCH | Notifications > Mark As Read
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/notifications/{{notificationId}}/read
+  Resolved Path   : /api/v1/notifications/{{notificationId}}/read
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Marks one notification read (sets isRead=true, readAt=now).
+  Expected Status : 200 OK
+  Postman Body    : None required
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #087 | PATCH | Notifications > Mark All As Read
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/notifications/read-all
+  Resolved Path   : /api/v1/notifications/read-all
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : notification:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Marks all unread notifications for the logged-in user as read; returns { modifiedCount }.
+  Expected Status : 200 OK
+  Postman Body    : None required
+  Source Route    : src/routes/notification.routes.js
+
+----------------------------------------------------------------------------------------
+API #088 | DELETE | Notifications > Delete Notification
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/notifications/{{notificationId}}
+  Resolved Path   : /api/v1/notifications/{{notificationId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Soft-deletes one notification owned by the logged-in user.
+  Expected Status : 200 OK
+  Source Route    : src/routes/notification.routes.js
+
+########################################################################################
+MODULE: WORKFLOWS  (10 APIs)
+About : Automation rules, activation, execution and history
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #089 | POST | Workflows > Create Workflow
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/workflows
+  Resolved Path   : /api/v1/workflows
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:create (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Creates a workflow in `draft` status. All trigger types, conditions, and whitelisted actions are validated server-side (zero eval). Activate it before executing.
+  Expected Status : 201 Created (400 invalid trigger/cron/action config, 409 duplicate name)
+  Postman Body (JSON - raw):
+    {
+      "name": "Urgent Task Workflow",
+      "description": "Notify the assignee when an urgent task changes status",
+      "trigger": {
+        "type": "task.status_changed",
+        "conditions": [
+          {
+            "field": "task.priority",
+            "operator": "eq",
+            "value": "urgent"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "send_notification",
+          "order": 0,
+          "config": {
+            "recipientField": "task.assignee",
+            "title": "Urgent task update",
+            "message": "Task {{task.title}} is now {{task.status}}",
+            "type": "task"
+          }
+        }
+      ]
+    }
+  Auto-Saves Vars : {{workflowId}}
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #090 | GET | Workflows > List Workflows
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/workflows?page=1&limit=10
+  Resolved Path   : /api/v1/workflows
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists workflows. Query: page, limit, status (draft|active|inactive), triggerType, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #091 | GET | Workflows > Get Workflow
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}
+  Resolved Path   : /api/v1/workflows/{{workflowId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns workflow definition with execution counters.
+  Expected Status : 200 OK
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #092 | PATCH | Workflows > Update Workflow
+----------------------------------------------------------------------------------------
+  Method          : PATCH
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}
+  Resolved Path   : /api/v1/workflows/{{workflowId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Edits a draft or inactive workflow.
+  Expected Status : 200 OK (400 if workflow is active — deactivate first)
+  Postman Body (JSON - raw):
+    {
+      "description": "Updated workflow description"
+    }
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #093 | DELETE | Workflows > Delete Workflow
+----------------------------------------------------------------------------------------
+  Method          : DELETE
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}
+  Resolved Path   : /api/v1/workflows/{{workflowId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:delete (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Soft-deletes workflow and frees up its unique name.
+  Expected Status : 200 OK
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #094 | POST | Workflows > Activate Workflow
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}/activate
+  Resolved Path   : /api/v1/workflows/{{workflowId}}/activate
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Sets workflow status to `active` so events, scheduler, or manual execute can run it.
+  Expected Status : 200 OK (400 if 0 actions or invalid config)
+  Postman Body    : None required
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #095 | POST | Workflows > Deactivate Workflow
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}/deactivate
+  Resolved Path   : /api/v1/workflows/{{workflowId}}/deactivate
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:update (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Sets workflow status to `inactive` (required before editing).
+  Expected Status : 200 OK
+  Postman Body    : None required
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #096 | POST | Workflows > Execute Workflow (manual)
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}/execute
+  Resolved Path   : /api/v1/workflows/{{workflowId}}/execute
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:execute (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: application/json
+  Details         : Manually executes an active workflow, loads entity data (Task/Project/User/Document/Attendance) for {{path}} templates & conditions, stores a WorkflowExecution document with per-step results.
+  Expected Status : 201 Created (400 if not active or invalid entityType, 404 entity not found)
+  Postman Body (JSON - raw):
+    {
+      "entityType": "Task",
+      "entityId": "{{taskId}}",
+      "input": {
+        "reason": "manual run"
+      }
+    }
+  Auto-Saves Vars : {{executionId}}
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #097 | GET | Workflows > List Executions
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}/executions?page=1&limit=10
+  Resolved Path   : /api/v1/workflows/{{workflowId}}/executions
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Sample Query    : ?page=1&limit=10
+  Details         : Lists execution history for the workflow. Query: page, limit, status (pending|running|success|failed|partial).
+  Expected Status : 200 OK
+  Source Route    : src/routes/workflow.routes.js
+
+----------------------------------------------------------------------------------------
+API #098 | GET | Workflows > Get Execution
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/workflows/{{workflowId}}/executions/{{executionId}}
+  Resolved Path   : /api/v1/workflows/{{workflowId}}/executions/{{executionId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : workflow:read (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Returns full execution details including per-action step statuses, messages, results, and durationMs.
+  Expected Status : 200 OK
+  Source Route    : src/routes/workflow.routes.js
+
+########################################################################################
+MODULE: ANALYTICS  (7 APIs)
+About : Aggregation-based analytics and dashboards
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #099 | GET | Analytics > Dashboard
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/dashboard
+  Resolved Path   : /api/v1/analytics/dashboard
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Organization overview via MongoDB aggregations: employees, departments, projects, tasks (overdue/upcoming/completionRate), today's attendance, workflows, and 10 most recent activity logs.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #100 | GET | Analytics > Employee Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/employees
+  Resolved Path   : /api/v1/analytics/employees
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Totals, breakdown by role/status/department, and monthly joinings (last 12 months). Query: department, startDate, endDate.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #101 | GET | Analytics > Department Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/departments
+  Resolved Path   : /api/v1/analytics/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Per-department employee count, project count, average project progress, total budget, tasks, and completion rate.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #102 | GET | Analytics > Project Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/projects
+  Resolved Path   : /api/v1/analytics/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : By status/priority, average progress, total budget, delayed count, top 5 projects, and overdue projects. Query: department, startDate, endDate.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #103 | GET | Analytics > Task Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/tasks
+  Resolved Path   : /api/v1/analytics/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : By status/priority, completion rate, overdue count, estimated vs logged hours, avgCompletionHours, top 5 projects, and 14-day event trend. Query: project, department, startDate, endDate.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #104 | GET | Analytics > Attendance Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/attendance
+  Resolved Path   : /api/v1/analytics/attendance
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : By status, avg/total worked & overtime hours, late records, daily trend, and top 5 late employees (role-scoped). Query: startDate, endDate, department, user.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+----------------------------------------------------------------------------------------
+API #105 | GET | Analytics > Workflow Analytics
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/analytics/workflows
+  Resolved Path   : /api/v1/analytics/workflows
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : analytics:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Workflow counts, execution statuses, success rate, avg durationMs, top 5 workflows, and 10 recent executions. Query: startDate, endDate.
+  Expected Status : 200 OK
+  Source Route    : src/routes/analytics.routes.js
+
+########################################################################################
+MODULE: REPORTS  (6 APIs)
+About : Reports with summaries, filters and CSV output (add ?format=csv)
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #106 | GET | Reports > Employee Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/employees?format=json&page=1&limit=50
+  Resolved Path   : /api/v1/reports/employees
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json&page=1&limit=50
+  Details         : Employee summary + records. Add ?format=csv to download streamed CSV. Query: format (json|csv), page, limit (max 500), department, role, status, search, startDate, endDate.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+----------------------------------------------------------------------------------------
+API #107 | GET | Reports > Department Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/departments?format=json
+  Resolved Path   : /api/v1/reports/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json
+  Details         : Department report with employee/project counts and budgets.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+----------------------------------------------------------------------------------------
+API #108 | GET | Reports > Project Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/projects?format=json
+  Resolved Path   : /api/v1/reports/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json
+  Details         : Project report with status breakdown, progress, and budget summary.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+----------------------------------------------------------------------------------------
+API #109 | GET | Reports > Task Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/tasks?format=json
+  Resolved Path   : /api/v1/reports/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json
+  Details         : Task report with completion rate, overdue count, and estimated/logged hours. Also accepts dueFrom / dueTo.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+----------------------------------------------------------------------------------------
+API #110 | GET | Reports > Attendance Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/attendance?format=json
+  Resolved Path   : /api/v1/reports/attendance
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json
+  Details         : Attendance report (role-scoped) with status counts, worked hours, and overtime hours.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+----------------------------------------------------------------------------------------
+API #111 | GET | Reports > Workflow Report
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/reports/workflows?format=json
+  Resolved Path   : /api/v1/reports/workflows
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : report:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?format=json
+  Details         : Workflow report with execution counts and success rate.
+  Expected Status : 200 OK (JSON or text/csv when ?format=csv)
+  Source Route    : src/routes/report.routes.js
+
+########################################################################################
+MODULE: IMPORT  (4 APIs)
+About : CSV import with streaming, duplicate detection and row errors
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #112 | POST | Import > Import Employees
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/import/employees
+  Resolved Path   : /api/v1/import/employees
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : import:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: multipart/form-data  (set automatically by Postman)
+  Details         : Streaming CSV import (field name: `file`, .csv only, max 20 MB). Duplicates by email/employeeId are skipped; invalid rows are listed in data.errors. Temp file is deleted automatically.
+  Expected Status : 200 OK (400 missing/non-CSV file)
+  Postman Body (form-data):
+    - file (Type: File) -> select a local file (CSV file with columns: firstName,lastName,email,role,department,designation)
+  Sample CSV File Content (save as .csv and attach to form-data field "file"):
+    firstName,lastName,email,role,department,designation,phone,employeeId,status,date_of_joining,gender,password
+    Alice,Smith,alice.smith@example.com,employee,ENG,Backend Developer,+15551000001,EMP-101,active,2026-01-15,female,AlicePass123
+    Bob,Jones,bob.jones@example.com,team_leader,ENG,Tech Lead,+15551000002,EMP-102,active,2026-02-01,male,BobPass1234
+  Source Route    : src/routes/import.routes.js
+
+----------------------------------------------------------------------------------------
+API #113 | POST | Import > Import Departments
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/import/departments
+  Resolved Path   : /api/v1/import/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : import:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: multipart/form-data  (set automatically by Postman)
+  Details         : Streaming CSV import for departments. Duplicates by name or code are skipped.
+  Expected Status : 200 OK (400 missing/non-CSV file)
+  Postman Body (form-data):
+    - file (Type: File) -> select a local file (CSV file with columns: name,code,description,manager_email,status,location,budget)
+  Sample CSV File Content (save as .csv and attach to form-data field "file"):
+    name,code,description,manager_email,status,location,budget,parent_department
+    Sales,SAL,Sales and revenue team,,active,Floor 2,120000,
+    Customer Support,SUP,Support operations,,active,Floor 3,80000,
+  Source Route    : src/routes/import.routes.js
+
+----------------------------------------------------------------------------------------
+API #114 | POST | Import > Import Projects
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/import/projects
+  Resolved Path   : /api/v1/import/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : import:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: multipart/form-data  (set automatically by Postman)
+  Details         : Streaming CSV import for projects. Duplicates by code are skipped. Separate multiple member_emails with `;` or `,`.
+  Expected Status : 200 OK (400 missing/non-CSV file)
+  Postman Body (form-data):
+    - file (Type: File) -> select a local file (CSV file with columns: name,code,manager_email,department,status,priority,start_date,end_date,budget,member_emails)
+  Sample CSV File Content (save as .csv and attach to form-data field "file"):
+    name,code,manager_email,department,status,priority,start_date,end_date,budget,member_emails,tags
+    Mobile App,MOB1,,ENG,planning,high,2026-12-01,2027-03-31,75000,,mobile;ios;android
+    Website Revamp,WEB1,,ENG,active,medium,2026-11-01,2027-01-31,30000,,web;ui
+  Source Route    : src/routes/import.routes.js
+
+----------------------------------------------------------------------------------------
+API #115 | POST | Import > Import Tasks
+----------------------------------------------------------------------------------------
+  Method          : POST
+  Full URL        : {{baseUrl}}/import/tasks
+  Resolved Path   : /api/v1/import/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : import:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+    - Content-Type: multipart/form-data  (set automatically by Postman)
+  Details         : Streaming CSV import for tasks. Duplicates by (project, title) are skipped. Recalculates project progress automatically.
+  Expected Status : 200 OK (400 missing/non-CSV file)
+  Postman Body (form-data):
+    - file (Type: File) -> select a local file (CSV file with columns: project_code,title,description,assignee_email,status,priority,start_date,due_date,estimated_hours,tags)
+  Sample CSV File Content (save as .csv and attach to form-data field "file"):
+    project_code,title,description,assignee_email,status,priority,start_date,due_date,estimated_hours,logged_hours,tags
+    MOB1,Setup navigation,Configure stack and tab navigation,,todo,high,2026-12-01,2026-12-15,8,0,mobile;nav
+    MOB1,Build login screen,Connect login UI to /auth/login,,in_progress,urgent,2026-12-02,2026-12-18,12,4,auth;ui
+  Source Route    : src/routes/import.routes.js
+
+########################################################################################
+MODULE: EXPORT  (5 APIs)
+About : Streamed CSV exports
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #116 | GET | Export > Export Employees
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/export/employees
+  Resolved Path   : /api/v1/export/employees
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : export:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams all matching employees in batches of 500 as CSV download (`employees-<timestamp>.csv`). Query: role, status, department, search, startDate, endDate.
+  Expected Status : 200 OK (streams text/csv attachment)
+  Source Route    : src/routes/export.routes.js
+
+----------------------------------------------------------------------------------------
+API #117 | GET | Export > Export Departments
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/export/departments
+  Resolved Path   : /api/v1/export/departments
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : export:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams all matching departments with employeeCount and projectCount as CSV download. Query: status, search.
+  Expected Status : 200 OK (streams text/csv attachment)
+  Source Route    : src/routes/export.routes.js
+
+----------------------------------------------------------------------------------------
+API #118 | GET | Export > Export Projects
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/export/projects
+  Resolved Path   : /api/v1/export/projects
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : export:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams all matching projects in batches of 500 as CSV download. Query: status, priority, department, manager, search, startDate, endDate.
+  Expected Status : 200 OK (streams text/csv attachment)
+  Source Route    : src/routes/export.routes.js
+
+----------------------------------------------------------------------------------------
+API #119 | GET | Export > Export Tasks
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/export/tasks
+  Resolved Path   : /api/v1/export/tasks
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : export:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams all matching tasks in batches of 500 as CSV download. Query: status, priority, project, assignee, department, search, startDate, endDate.
+  Expected Status : 200 OK (streams text/csv attachment)
+  Source Route    : src/routes/export.routes.js
+
+----------------------------------------------------------------------------------------
+API #120 | GET | Export > Export Attendance
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/export/attendance
+  Resolved Path   : /api/v1/export/attendance
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : export:data (super_admin always allowed)
+  Org Context     : REQUIRED (non-super-admin uses own org; super_admin must send header x-organization-id: {{organizationId}})
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+    - x-organization-id: {{organizationId}}  (only needed when logged in as super_admin)
+  Details         : Streams all matching attendance records (role-scoped) in batches of 500 as CSV download. Query: status, user, department, startDate, endDate.
+  Expected Status : 200 OK (streams text/csv attachment)
+  Source Route    : src/routes/export.routes.js
+
+########################################################################################
+MODULE: AUDIT LOGS  (4 APIs)
+About : Audit logs and entity activity logs
+########################################################################################
+
+----------------------------------------------------------------------------------------
+API #121 | GET | Audit Logs > List Audit Logs
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/audit-logs?page=1&limit=10
+  Resolved Path   : /api/v1/audit-logs
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : audit:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10
+  Details         : Paginated security/action audit trail. Query: page, limit, user, action, resource, resourceId, success (true|false), startDate, endDate, search.
+  Expected Status : 200 OK
+  Auto-Saves Vars : {{auditLogId}}
+  Source Route    : src/routes/auditLog.routes.js
+
+----------------------------------------------------------------------------------------
+API #122 | GET | Audit Logs > Get Audit Log
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/audit-logs/{{auditLogId}}
+  Resolved Path   : /api/v1/audit-logs/{{auditLogId}}
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : audit:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Details         : Single audit log entry with changes, IP, user agent, statusCode, and success flag.
+  Expected Status : 200 OK (404 not found / different org)
+  Source Route    : src/routes/auditLog.routes.js
+
+----------------------------------------------------------------------------------------
+API #123 | GET | Audit Logs > List Activity Logs
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/activity-logs?page=1&limit=10
+  Resolved Path   : /api/v1/activity-logs
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : audit:read (super_admin always allowed)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10
+  Details         : Entity timeline logs. Query: page, limit, user, action, entityType, entityId, startDate, endDate, search.
+  Expected Status : 200 OK
+  Source Route    : src/routes/auditLog.routes.js
+
+----------------------------------------------------------------------------------------
+API #124 | GET | Audit Logs > User Audit Logs
+----------------------------------------------------------------------------------------
+  Method          : GET
+  Full URL        : {{baseUrl}}/users/{{userId}}/audit-logs?page=1&limit=10
+  Resolved Path   : /api/v1/users/{{userId}}/audit-logs
+  Auth            : Bearer Token Required (Authorization: Bearer {{accessToken}})
+  Permission      : Authenticated user (service-level ownership/role checks apply)
+  Org Context     : Resolved automatically (super_admin can send x-organization-id to scope to one org)
+  Headers         :
+    - Authorization: Bearer {{accessToken}}
+  Sample Query    : ?page=1&limit=10
+  Details         : Audit history for one user (self allowed without audit:read). Query: page, limit, action, startDate, endDate.
+  Expected Status : 200 OK (403 viewing another user without audit:read)
+  Source Route    : src/routes/auditLog.routes.js
+
+========================================================================================
+7. END-TO-END WORKFLOW TESTING EXAMPLES (COPY-PASTE DATA)
+========================================================================================
+
+Example A: Trigger-based workflow (fires automatically on task.created)
+  1) POST /workflows with:
+     {
+       "name": "Auto Notify High Priority Task",
+       "description": "Notifies assignee when a high/urgent task is created",
+       "trigger": {
+         "type": "task.created",
+         "conditions": [
+           { "field": "task.priority", "operator": "in", "value": ["high", "urgent"] }
+         ]
+       },
+       "actions": [
+         {
+           "type": "send_notification",
+           "order": 0,
+           "config": {
+             "recipientField": "task.assignee",
+             "title": "Urgent Task: {{task.title}}",
+             "message": "Priority is {{task.priority}} on project {{project.name}}",
+             "type": "task",
+             "priority": "high"
+           }
+         },
+         {
+           "type": "log_activity",
+           "order": 1,
+           "config": {
+             "description": "Workflow triggered for {{task.title}}"
+           }
+         }
+       ]
+     }
+  2) POST /workflows/{{workflowId}}/activate
+  3) POST /tasks with priority="urgent" and assignee="{{userId}}"
+  4) GET  /notifications (logged in as assignee) -> notification is delivered!
+  5) GET  /workflows/{{workflowId}}/executions -> shows execution status="success"!
+
+Example B: Manual test of Forgot / Reset Password & Email Verification
+  1) POST /auth/forgot-password with { "email": "admin@worksphere.local" }
+  2) Login as super_admin, then GET /system/logs?level=emails&lines=20
+     (OR open src/logs/emails.log in your editor)
+  3) Copy the ?token=... value from the latest entry for that email.
+  4) POST /auth/reset-password with { "token": "<copied>", "password": "NewPassword123" }
+  5) POST /auth/login with the new password -> succeeds; old tokens are revoked!
+
+Example C: Negative Security Checks to Run Manually
+  1) Call GET /users with NO Authorization header          -> expect 401
+  2) Call GET /users/not-a-valid-id                        -> expect 400
+  3) Call POST /attendance/check-in TWICE same day         -> expect 409 on 2nd call
+  4) Call GET /system/status as employee/org_admin         -> expect 403
+  5) Send x-organization-id of another org as org_admin    -> expect 403
+  6) Call POST /auth/refresh-token with a used token       -> expect 401 (revokes family)
+  7) Upload a .exe file to POST /documents/upload          -> expect 400
+
+========================================================================================
+END OF GUIDE - WorkSphere API (124/124 endpoints documented)
+========================================================================================
