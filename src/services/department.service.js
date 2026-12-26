@@ -47,7 +47,7 @@ async function validateUserInOrg(ctx, userId, labels = {}) {
 }
 
 async function createDepartment(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
 
   const code = String(payload.code).trim().toUpperCase();
   const duplicate = await Department.findOne({
@@ -55,7 +55,7 @@ async function createDepartment(ctx, payload = {}) {
     isDeleted: false,
     $or: [{ name: payload.name }, { code }],
   });
-  if (duplicate) throw ApiError.conflict('Department name or code already exists in this organization');
+  if (duplicate) throw ApiError.conflict('Department name or code already exists in this organization', [{ field: 'name', message: 'Department name or code already exists in this organization' }, { field: 'code', message: 'Department name or code already exists in this organization' }]);
 
   let manager = null;
   if (payload.manager) {
@@ -203,7 +203,7 @@ async function updateDepartment(ctx, id, payload = {}) {
       isDeleted: false,
       name: payload.name,
     });
-    if (duplicate) throw ApiError.conflict('Department name already exists in this organization');
+    if (duplicate) throw ApiError.conflict('Department name already exists in this organization', [{ field: 'name', message: 'Department name already exists in this organization' }]);
     department.name = payload.name;
   }
 
@@ -216,7 +216,7 @@ async function updateDepartment(ctx, id, payload = {}) {
         isDeleted: false,
         code,
       });
-      if (duplicate) throw ApiError.conflict('Department code already exists in this organization');
+      if (duplicate) throw ApiError.conflict('Department code already exists in this organization', [{ field: 'code', message: 'Department code already exists in this organization' }]);
       department.code = code;
     }
   }

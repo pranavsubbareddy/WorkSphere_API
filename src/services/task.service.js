@@ -31,7 +31,7 @@ const { emitWorkflowEvent } = require('./workflow.service');
 const { recalculateProjectProgress } = require('./project.service');
 
 async function findTaskInOrg(ctx, id, populate = true) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const query = Task.findOne({ _id: id, organization: ctx.organizationId, isDeleted: false });
   if (populate) {
     query
@@ -94,9 +94,9 @@ function validateTaskDates(startDate, dueDate) {
     const start = new Date(startDate);
     const due = new Date(dueDate);
     if (Number.isNaN(start.getTime()) || Number.isNaN(due.getTime())) {
-      throw ApiError.badRequest('Invalid start or due date');
+      throw ApiError.badRequest('Invalid start or due date', [{ field: 'dueDate', message: 'Invalid start or due date' }]);
     }
-    if (due < start) throw ApiError.badRequest('dueDate must be after or equal to startDate');
+    if (due < start) throw ApiError.badRequest('dueDate must be after or equal to startDate', [{ field: 'dueDate', message: 'dueDate must be after or equal to startDate' }]);
   }
 }
 
@@ -107,7 +107,7 @@ function taskDataForWorkflow(task) {
 }
 
 async function createTask(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
 
   const project = await Project.findOne({
     _id: payload.project,

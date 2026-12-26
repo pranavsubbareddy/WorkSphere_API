@@ -30,14 +30,14 @@ async function authenticate(req, res, next) {
 
     const user = await User.findOne({ _id: payload.sub, isDeleted: false });
     if (!user) return next(ApiError.unauthorized('User account no longer exists'));
-    if (user.status !== USER_STATUS.ACTIVE) return next(ApiError.forbidden('User account is not active'));
+    if (user.status !== USER_STATUS.ACTIVE) return next(ApiError.forbidden('User account is not active', 'ACCOUNT_INACTIVE'));
 
     if (user.organization) {
       const Organization = require('../models/Organization');
       const organization = await Organization.findOne({ _id: user.organization, isDeleted: false }).select('status');
       if (!organization) return next(ApiError.unauthorized('Organization not found'));
       if (organization.status !== ORGANIZATION_STATUS.ACTIVE && user.role !== ROLES.SUPER_ADMIN) {
-        return next(ApiError.forbidden('Organization is not active'));
+        return next(ApiError.forbidden('Organization is not active', 'ACCOUNT_INACTIVE'));
       }
     }
 

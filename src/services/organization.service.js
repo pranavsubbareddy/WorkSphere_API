@@ -34,7 +34,7 @@ async function resolveOrganizationForAccess(ctx, id) {
 async function createOrganization(ctx, payload = {}) {
   let slug = payload.slug ? String(payload.slug).toLowerCase() : buildSlug(payload.name);
   if (await Organization.exists({ slug })) {
-    if (payload.slug) throw ApiError.conflict('Organization slug already exists');
+    if (payload.slug) throw ApiError.conflict('Organization slug already exists', [{ field: 'slug', message: 'Organization slug already exists' }]);
     slug = `${slug}-${crypto.randomBytes(3).toString('hex')}`;
   }
 
@@ -125,7 +125,7 @@ async function updateOrganization(ctx, id, payload = {}) {
     if (!isSuperAdmin(ctx.user)) throw ApiError.forbidden('Only a super admin can change the organization slug');
     const slug = String(payload.slug).toLowerCase();
     if (await Organization.exists({ slug, _id: { $ne: organization._id } })) {
-      throw ApiError.conflict('Organization slug already exists');
+      throw ApiError.conflict('Organization slug already exists', [{ field: 'slug', message: 'Organization slug already exists' }]);
     }
     organization.slug = slug;
   }

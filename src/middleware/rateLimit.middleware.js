@@ -6,6 +6,7 @@ const disabled = () => !config.rateLimit.enabled || config.env === 'test';
 const handler = (req, res) => {
   res.status(429).json({
     success: false,
+    code: 'RATE_LIMITED',
     message: 'Too many requests. Please try again later.',
     errors: [],
   });

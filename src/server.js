@@ -25,6 +25,9 @@ function stopJobs() {
 }
 
 async function start() {
+  if (config.isProduction && config.cors.origins.includes('*')) {
+    throw new Error('CORS_ORIGINS must not be "*" in production');
+  }
   await connectDB();
   await seedDatabase();
 

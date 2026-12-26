@@ -3,6 +3,11 @@ const ApiResponse = require('../utils/ApiResponse');
 const { buildContext } = require('../utils/requestContext');
 const attendanceService = require('../services/attendance.service');
 
+const today = asyncHandler(async (req, res) => {
+  const result = await attendanceService.getToday(buildContext(req));
+  return ApiResponse.ok(res, result, 'Today attendance fetched successfully');
+});
+
 const checkIn = asyncHandler(async (req, res) => {
   const record = await attendanceService.checkIn(buildContext(req), req.body);
   return ApiResponse.created(res, record, 'Checked in successfully');
@@ -53,6 +58,7 @@ const employeeAttendance = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  today,
   checkIn,
   checkOut,
   listAttendance,

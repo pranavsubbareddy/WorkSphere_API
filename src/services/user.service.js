@@ -88,7 +88,7 @@ async function validateManagerInOrg(ctx, managerId, selfId) {
 }
 
 async function createUser(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
 
   const role = payload.role || ROLES.EMPLOYEE;
   if (role === ROLES.SUPER_ADMIN && ctx.user.role !== ROLES.SUPER_ADMIN) {
@@ -106,7 +106,7 @@ async function createUser(ctx, payload = {}) {
   }
 
   const existing = await User.findOne({ organization: ctx.organizationId, email: String(payload.email).toLowerCase() });
-  if (existing && !existing.isDeleted) throw ApiError.conflict('Email is already registered in this organization');
+  if (existing && !existing.isDeleted) throw ApiError.conflict('Email is already registered in this organization', [{ field: 'email', message: 'Email is already registered in this organization' }]);
   if (existing && existing.isDeleted) {
     existing.isDeleted = true;
     throw ApiError.conflict('Email belongs to a deleted user in this organization');
@@ -258,7 +258,7 @@ async function updateUser(ctx, id, payload = {}) {
       const email = String(payload.email).toLowerCase();
       if (email !== user.email) {
         const duplicate = await User.findOne({ organization: user.organization, email, _id: { $ne: user._id }, isDeleted: false });
-        if (duplicate) throw ApiError.conflict('Email is already registered in this organization');
+        if (duplicate) throw ApiError.conflict('Email is already registered in this organization', [{ field: 'email', message: 'Email is already registered in this organization' }]);
         user.email = email;
         user.isEmailVerified = false;
       }

@@ -92,7 +92,7 @@ async function register(payload, meta = {}) {
     organization = await Organization.findOne({ ...filter, isDeleted: false });
     if (!organization) throw ApiError.notFound('Organization not found');
     if (organization.status !== ORGANIZATION_STATUS.ACTIVE) {
-      throw ApiError.forbidden('Organization is not active');
+      throw ApiError.forbidden('Organization is not active', 'ACCOUNT_INACTIVE');
     }
     if (!organization.settings || !organization.settings.allowSelfRegistration) {
       throw ApiError.forbidden('Self registration is disabled for this organization');
@@ -149,7 +149,7 @@ async function register(payload, meta = {}) {
     if (!user) throw ApiError.internal('Organization registration failed');
   } else {
     const existing = await User.findOne({ organization: organization._id, email, isDeleted: false });
-    if (existing) throw ApiError.conflict('Email is already registered in this organization');
+    if (existing) throw ApiError.conflict('Email is already registered in this organization', [{ field: 'email', message: 'Email is already registered in this organization' }]);
 
     if (organization.settings && organization.settings.maxUsers > 0) {
       const userCount = await User.countDocuments({ organization: organization._id, isDeleted: false });
@@ -202,12 +202,12 @@ async function register(payload, meta = {}) {
 async function resolveOrganizationForLogin({ organizationId, organizationSlug }) {
   if (organizationId) {
     const org = await Organization.findOne({ _id: organizationId, isDeleted: false });
-    if (!org) throw ApiError.unauthorized('Invalid email or password');
+    if (!org) throw ApiError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     return org;
   }
   if (organizationSlug) {
     const org = await Organization.findOne({ slug: String(organizationSlug).toLowerCase(), isDeleted: false });
-    if (!org) throw ApiError.unauthorized('Invalid email or password');
+    if (!org) throw ApiError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
     return org;
   }
   return null;
@@ -229,17 +229,17 @@ async function login(payload, meta = {}) {
       statusCode: 401,
       message: 'Login failed: unknown email',
     });
-    throw ApiError.unauthorized('Invalid email or password');
+    throw ApiError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
   }
 
   if (!organization && candidates.length > 1) {
-    throw ApiError.badRequest('This email exists in multiple organizations. Provide organizationId or organizationSlug.');
+    throw ApiError.badRequest('This email exists in multiple organizations. Provide organizationId or organizationSlug.', [], 'MULTIPLE_ORGANIZATIONS');
   }
 
   const user = candidates[0];
 
   if (user.isLocked()) {
-    throw ApiError.tooManyRequests('Account is temporarily locked due to too many failed login attempts. Try again later.');
+    throw ApiError.tooManyRequests('Account is temporarily locked due to too many failed login attempts. Try again later.', 'ACCOUNT_LOCKED');
   }
 
   const passwordMatches = await comparePassword(password, user.password);
@@ -254,18 +254,18 @@ async function login(payload, meta = {}) {
       { organizationId: user.organization, userId: user._id, userEmail: user.email, ip: meta.ip, userAgent: meta.userAgent },
       { action: AUDIT_ACTIONS.LOGIN_FAILED, success: false, statusCode: 401, message: 'Invalid password' }
     );
-    throw ApiError.unauthorized('Invalid email or password');
+    throw ApiError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
   }
 
   if (user.status !== USER_STATUS.ACTIVE) {
-    throw ApiError.forbidden('Account is not active. Contact your organization administrator.');
+    throw ApiError.forbidden('Account is not active. Contact your organization administrator.', 'ACCOUNT_INACTIVE');
   }
 
   if (user.organization) {
     const userOrg = await Organization.findOne({ _id: user.organization, isDeleted: false }).select('status');
     if (!userOrg) throw ApiError.unauthorized('Organization not found');
     if (userOrg.status !== ORGANIZATION_STATUS.ACTIVE && user.role !== ROLES.SUPER_ADMIN) {
-      throw ApiError.forbidden('Organization is not active');
+      throw ApiError.forbidden('Organization is not active', 'ACCOUNT_INACTIVE');
     }
   }
 
@@ -316,7 +316,7 @@ async function refreshToken(rawToken, meta = {}) {
     const userOrg = await Organization.findOne({ _id: user.organization, isDeleted: false }).select('status');
     if (!userOrg) throw ApiError.unauthorized('Organization not found');
     if (userOrg.status !== ORGANIZATION_STATUS.ACTIVE && user.role !== ROLES.SUPER_ADMIN) {
-      throw ApiError.forbidden('Organization is not active');
+      throw ApiError.forbidden('Organization is not active', 'ACCOUNT_INACTIVE');
     }
   }
 

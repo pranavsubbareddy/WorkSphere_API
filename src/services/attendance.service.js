@@ -93,7 +93,7 @@ async function departmentUserIds(organizationId, departmentId) {
 }
 
 async function checkIn(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const now = new Date();
   const settings = await getOrganizationSettings(ctx.organizationId);
   const workSettings = resolveWorkSettings(settings);
@@ -106,7 +106,7 @@ async function checkIn(ctx, payload = {}) {
     dateKey,
   });
   if (existing && existing.checkIn) {
-    throw ApiError.conflict('You have already checked in today');
+    throw ApiError.conflict('You have already checked in today', [{ field: 'checkIn', message: 'You have already checked in today' }]);
   }
 
   const dateParts = getDatePartsInTimeZone(now, workSettings.timezone);
@@ -175,7 +175,7 @@ async function checkIn(ctx, payload = {}) {
 }
 
 async function checkOut(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const now = new Date();
   const settings = await getOrganizationSettings(ctx.organizationId);
   const workSettings = resolveWorkSettings(settings);
@@ -187,7 +187,7 @@ async function checkOut(ctx, payload = {}) {
     dateKey,
   });
   if (!record || !record.checkIn) throw ApiError.badRequest('No check-in found for today');
-  if (record.checkOut) throw ApiError.conflict('You have already checked out today');
+  if (record.checkOut) throw ApiError.conflict('You have already checked out today', [{ field: 'checkOut', message: 'You have already checked out today' }]);
   if (now < record.checkIn) throw ApiError.badRequest('Check-out time cannot be before check-in time');
 
   const standardMinutes = config.attendance.standardWorkMinutes;
@@ -232,6 +232,28 @@ async function checkOut(ctx, payload = {}) {
   }).catch(() => {});
 
   return Attendance.findById(record._id).populate('user', 'firstName lastName email designation');
+}
+
+async function getToday(ctx) {
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
+  const now = new Date();
+  const settings = await getOrganizationSettings(ctx.organizationId);
+  const workSettings = resolveWorkSettings(settings);
+  const dateKey = formatDateKeyInTimeZone(now, workSettings.timezone);
+
+  const record = await Attendance.findOne({
+    organization: ctx.organizationId,
+    user: ctx.user._id,
+    dateKey,
+  }).populate('user', 'firstName lastName email designation').lean();
+
+  const hasCheckIn = Boolean(record && record.checkIn);
+  const hasCheckOut = Boolean(record && record.checkOut);
+  return {
+    record: record || null,
+    canCheckIn: !hasCheckIn,
+    canCheckOut: hasCheckIn && !hasCheckOut,
+  };
 }
 
 async function canViewUserAttendance(ctx, targetUserId, targetDepartmentId) {
@@ -287,7 +309,7 @@ function applyAttendanceQueryFilters(filter, query = {}) {
 }
 
 async function listAttendance(ctx, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const filter = await buildAccessFilter(ctx, query);
   applyAttendanceQueryFilters(filter, query);
 
@@ -311,7 +333,7 @@ async function listAttendance(ctx, query = {}) {
 }
 
 async function getMyAttendance(ctx, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const filter = { organization: ctx.organizationId, user: ctx.user._id };
   applyAttendanceQueryFilters(filter, query);
 
@@ -420,7 +442,7 @@ async function updateAttendance(ctx, id, payload = {}) {
 }
 
 async function dailyReport(ctx, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const settings = await getOrganizationSettings(ctx.organizationId);
   const timezone = resolveTimeZone(settings);
   let dateKey;
@@ -482,7 +504,7 @@ async function dailyReport(ctx, query = {}) {
 }
 
 async function monthlyReport(ctx, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
 
   let start;
   let end;
@@ -618,7 +640,7 @@ async function monthlyReport(ctx, query = {}) {
 }
 
 async function employeeAttendanceReport(ctx, userId, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const target = await User.findOne({
     _id: userId,
     organization: ctx.organizationId,
@@ -729,6 +751,7 @@ async function markAbsenteesForDate(targetDate = new Date()) {
 }
 
 module.exports = {
+  getToday,
   checkIn,
   checkOut,
   listAttendance,

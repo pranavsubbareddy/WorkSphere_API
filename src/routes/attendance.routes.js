@@ -23,6 +23,7 @@ router.post('/check-in', requirePermission('attendance:checkin'), validate(check
 router.post('/check-out', requirePermission('attendance:checkin'), validate(checkOutValidator), controller.checkOut);
 
 router.get('/me', validate(listAttendanceValidator), controller.getMyAttendance);
+router.get('/today', controller.today);
 router.get('/reports/daily', requirePermission('attendance:report'), validate(dailyReportValidator), controller.dailyReport);
 router.get('/reports/monthly', requirePermission('attendance:report'), validate(monthlyReportValidator), controller.monthlyReport);
 router.get('/employee/:userId', validate(employeeAttendanceValidator), controller.employeeAttendance);

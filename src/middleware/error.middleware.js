@@ -69,6 +69,7 @@ function errorHandler(err, req, res, next) {
 
   const body = {
     success: false,
+    code: error.code,
     message: error.statusCode >= 500 && config.isProduction ? 'Internal server error' : error.message,
     errors: error.errors || [],
   };

@@ -37,7 +37,8 @@ async function resolveOrganization(req, res, next) {
     if (isSuperAdmin(req)) {
       targetOrganizationId = requested || ownOrganization || null;
     } else {
-      if (!ownOrganization) return next(ApiError.forbidden('User is not attached to an organization'));
+      if (!ownOrganization) return next(ApiError.forbidden('User is not attached to an organization', 'ORGANIZATION_REQUIRED'));
+
       if (requested && requested !== ownOrganization) {
         return next(ApiError.forbidden('Cross-organization access is not allowed'));
       }
@@ -48,7 +49,7 @@ async function resolveOrganization(req, res, next) {
       const organization = await Organization.findOne({ _id: targetOrganizationId, isDeleted: false });
       if (!organization) return next(ApiError.notFound('Organization not found'));
       if (organization.status !== ORGANIZATION_STATUS.ACTIVE && !isSuperAdmin(req)) {
-        return next(ApiError.forbidden('Organization is not active'));
+        return next(ApiError.forbidden('Organization is not active', 'ACCOUNT_INACTIVE'));
       }
       req.organization = organization;
       req.organizationId = String(organization._id);
@@ -71,7 +72,7 @@ async function resolveOrganization(req, res, next) {
 
 function requireOrganization(req, res, next) {
   if (!req.organizationId) {
-    return next(ApiError.badRequest('organizationId is required (send x-organization-id header or organizationId query parameter)'));
+    return next(ApiError.badRequest('organizationId is required (send x-organization-id header or organizationId query parameter)', [], 'ORGANIZATION_REQUIRED'));
   }
   return next();
 }

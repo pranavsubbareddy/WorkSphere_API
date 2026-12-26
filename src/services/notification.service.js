@@ -11,13 +11,13 @@ const {
 } = require('../config/constants');
 
 async function createNotification(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const recipient = await User.findOne({
     _id: payload.recipient,
     organization: ctx.organizationId,
     isDeleted: false,
   }).select('_id');
-  if (!recipient) throw ApiError.badRequest('Recipient not found in this organization');
+  if (!recipient) throw ApiError.badRequest('Recipient not found in this organization', [{ field: 'recipient', message: 'Recipient not found in this organization' }]);
 
   const notification = await Notification.create({
     organization: ctx.organizationId,

@@ -618,7 +618,7 @@ function buildActions(actions = []) {
 // ---------------------------------------------------------------------------
 
 async function findWorkflowInOrg(ctx, id, populate = true) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const query = Workflow.findOne({ _id: id, organization: ctx.organizationId, isDeleted: false });
   if (populate) {
     query.populate('createdBy', 'firstName lastName email').populate('updatedBy', 'firstName lastName email');
@@ -629,13 +629,13 @@ async function findWorkflowInOrg(ctx, id, populate = true) {
 }
 
 async function createWorkflow(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   validateTriggerConfig(payload.trigger);
   const actions = payload.actions || [];
   validateActionConfigs(actions);
 
   const duplicate = await Workflow.findOne({ organization: ctx.organizationId, name: payload.name });
-  if (duplicate) throw ApiError.conflict('A workflow with this name already exists');
+  if (duplicate) throw ApiError.conflict('A workflow with this name already exists', [{ field: 'name', message: 'A workflow with this name already exists' }]);
 
   const workflow = await Workflow.create({
     organization: ctx.organizationId,
@@ -705,7 +705,7 @@ async function updateWorkflow(ctx, id, payload = {}) {
 
   if (payload.name !== undefined && payload.name !== workflow.name) {
     const duplicate = await Workflow.findOne({ organization: workflow.organization, name: payload.name, _id: { $ne: workflow._id } });
-    if (duplicate) throw ApiError.conflict('A workflow with this name already exists');
+    if (duplicate) throw ApiError.conflict('A workflow with this name already exists', [{ field: 'name', message: 'A workflow with this name already exists' }]);
     workflow.name = payload.name;
   }
   if (payload.description !== undefined) workflow.description = payload.description;

@@ -135,7 +135,7 @@ See `.env.example` for the full list with comments.
 | `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_DAYS` | `15m` / `7` | Token lifetimes |
 | `AUTH_MAX_LOGIN_ATTEMPTS` / `AUTH_LOCKOUT_MINUTES` | `5` / `15` | Failed login lockout threshold and duration |
 | `BCRYPT_SALT_ROUNDS` | `10` | Password hashing cost |
-| `CORS_ORIGINS` | `*` | Allowed frontend origins (comma separated) |
+| `CORS_ORIGINS` | `http://localhost:5173` | Allowed frontend origins (comma separated) |
 | `COOKIE_SECURE` / `COOKIE_SAME_SITE` | `false` / `lax` | Auth cookie flags |
 | `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_MAX` | enabled | Rate limiting |
 | `UPLOAD_DIR`, `MAX_FILE_SIZE_MB`, `MAX_CSV_SIZE_MB` | `src/uploads`, 10, 20 | File upload settings |
@@ -158,7 +158,7 @@ See `.env.example` for the full list with comments.
   (`meta` is present on list endpoints.)
 - **Error response:**
   ```json
-  { "success": false, "message": "Validation failed", "errors": [{ "field": "email", "message": "Valid email is required", "location": "body" }] }
+  { "success": false, "code": "VALIDATION_FAILED", "message": "Validation failed", "errors": [{ "field": "email", "message": "Valid email is required", "location": "body" }] }
   ```
 - **Pagination query:** `page` (default 1), `limit` (default 10, max 100), `sortBy`, `sortOrder` (`asc` | `desc`).
 - **Status codes:** 200 OK, 201 Created, 400 validation/bad request, 401 unauthenticated/invalid token, 403 forbidden/permission denied, 404 not found/out of organization, 409 duplicate/conflict, 429 rate limited, 500 server error (no stack traces in responses).
@@ -320,6 +320,7 @@ All endpoints below are prefixed with `/api/v1`. `Auth` means `Authorization: Be
 
 | Method | URL | Purpose | Auth / Permission | Body / Query |
 | --- | --- | --- | --- | --- |
+| GET | `/attendance/today` | Today's attendance state for the current user: `{ record | null, canCheckIn, canCheckOut }` | Auth | — |
 | POST | `/attendance/check-in` | Check in for today (UTC date). Detects late arrival using org working hours + grace. Duplicate check-in → 409. | Auth + `attendance:checkin` | Body: optional `location,notes` |
 | POST | `/attendance/check-out` | Check out, compute `workedMinutes`, `overtimeMinutes`, half-day. Duplicate → 409. | Auth + `attendance:checkin` | Body: optional `notes` |
 | GET | `/attendance` | List attendance (admins/HR all; dept manager own department; others forbidden) | Auth + `attendance:read` | Query: `page,limit,user,status,department,startDate,endDate` |

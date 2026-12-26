@@ -77,7 +77,7 @@ function validateDates(startDate, endDate) {
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       throw ApiError.badRequest('Invalid start or end date');
     }
-    if (end < start) throw ApiError.badRequest('endDate must be after or equal to startDate');
+    if (end < start) throw ApiError.badRequest('endDate must be after or equal to startDate', [{ field: 'endDate', message: 'endDate must be after or equal to startDate' }]);
   }
 }
 
@@ -100,11 +100,11 @@ async function recalculateProjectProgress(projectId) {
 }
 
 async function createProject(ctx, payload = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
 
   const code = String(payload.code).trim().toUpperCase();
   const duplicate = await Project.findOne({ organization: ctx.organizationId, code, isDeleted: false });
-  if (duplicate) throw ApiError.conflict('Project code already exists in this organization');
+  if (duplicate) throw ApiError.conflict('Project code already exists in this organization', [{ field: 'code', message: 'Project code already exists in this organization' }]);
 
   let managerId = payload.manager ? String(payload.manager) : String(ctx.user._id);
   if (
@@ -248,7 +248,7 @@ async function updateProject(ctx, id, payload = {}) {
         _id: { $ne: project._id },
         isDeleted: false,
       });
-      if (duplicate) throw ApiError.conflict('Project code already exists in this organization');
+      if (duplicate) throw ApiError.conflict('Project code already exists in this organization', [{ field: 'code', message: 'Project code already exists in this organization' }]);
       project.code = code;
     }
   }

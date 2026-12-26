@@ -52,7 +52,7 @@ async function accessibleProjectIds(ctx) {
 }
 
 async function findDocumentInOrg(ctx, id, populate = true) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const query = Document.findOne({ _id: id, organization: ctx.organizationId, isDeleted: false });
   if (populate) {
     query
@@ -76,7 +76,7 @@ async function assertDocumentAccess(ctx, document) {
 }
 
 async function uploadDocument(ctx, file, body = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   if (!file) throw ApiError.badRequest('File is required');
 
   let project = null;
@@ -349,7 +349,7 @@ async function deleteDocument(ctx, id) {
 }
 
 async function getProjectDocuments(ctx, projectId, query = {}) {
-  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required');
+  if (!ctx.organizationId) throw ApiError.badRequest('organizationId is required', [], 'ORGANIZATION_REQUIRED');
   const project = await Project.findOne({
     _id: projectId,
     organization: ctx.organizationId,

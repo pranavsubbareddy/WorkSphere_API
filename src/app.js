@@ -32,6 +32,7 @@ app.use(
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Organization-Id'],
+    exposedHeaders: ['Content-Disposition', 'X-Request-Id'],
   })
 );
 
